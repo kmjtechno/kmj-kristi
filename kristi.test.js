@@ -214,3 +214,55 @@ test('MCP stream size cap includes consumed notifications',async()=>{
   })
   await assert.rejects(read('list_devices',{}),/Oversize/)
 })
+import {probeNative} from './probe.js'
+test('native probe rejects missing token without network',async()=>{
+  let calls=0
+  await assert.rejects(probeNative('',async()=>calls++))
+  assert.equal(calls,0)
+})
+test('native probe stops before prompt transfer without a route ticket',{skip:!process.env.KRISTI_CODEBRIDGE_ROOT},async()=>{
+  const calls=[]
+  await assert.rejects(probeNative('kmjmf_'+'a'.repeat(48),async(url,opt)=>{
+    calls.push([opt.method,opt.body])
+    return Response.json({object:'list',modelfabric:{routes:0}})
+  }))
+  assert.deepEqual(calls,[['GET',undefined]])
+})
+import {snapshot,mission} from './monitor.js'
+import {spawn} from 'node:child_process'
+import {readFileSync,existsSync} from 'node:fs'
+import {setTimeout as pause} from 'node:timers/promises'
+test('CodeBridge monitor binds exact mission and discards device names and task text',async()=>{
+  const sample=await snapshot(async(name,args)=>name==='mission_status'
+    ? {id:args.mission,tasks:[{state:'succeeded',objective:'private'},{state:'queued'}]}
+    : {devices:[{id:'private',online:true}]})
+  assert.deepEqual([sample.total,sample.completed,sample.online],[2,1,1])
+  assert.ok(!JSON.stringify(sample).includes('private'))
+  await assert.rejects(snapshot(async()=>({id:mission+'x',tasks:[],devices:[]})))
+})
+test('service processes a durable task and rotates dashboard URL after restart',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kristi-worker-'))
+  const env={...process.env,KRISTI_HOME:dir,KRISTI_PORT:'0',KRISTI_MCP_TOKEN:'',KRISTI_USE_MCP:'0'}
+  const file=join(dir,'dashboard.url')
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  let previous=''
+  for(const id of ['cold','restart']){
+    execFileSync(process.execPath,['cli.js','add',id,'status'],{env})
+    const proc=spawn(process.execPath,['cli.js','serve'],{env,stdio:'ignore'})
+    const exit=once(proc,'exit')
+    try{
+      let url=''
+      for(let i=0;i<120;i++){
+        if(existsSync(file))url=readFileSync(file,'utf8').trim()
+        if(url && url!==previous)break
+        await pause(50)
+      }
+      assert.notEqual(url,previous)
+      const page=await (await fetch(url)).text()
+      assert.match(page,/cold/);assert.ok(page.includes(id))
+      assert.match(page,/localService/);assert.match(page,/Live summary unavailable/)
+      assert.ok(JSON.parse(execFileSync(process.execPath,['cli.js','get',id],{env,encoding:'utf8'})).state==='done')
+      previous=url
+    }finally{proc.kill('SIGTERM');await exit}
+  }
+})

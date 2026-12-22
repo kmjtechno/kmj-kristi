@@ -85,3 +85,9 @@ git clone -q --no-local --no-checkout "$base/test-source" "$base/dev"
 git -C "$base/dev" checkout -q -b kristi-development HEAD
 test "$(env -i PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 git -C "$base/dev" status --porcelain=v1 --branch --untracked-files=normal)" = '## kristi-development'
 echo 'DEV_GIT_AND_SCOPED_CONFIG=PASS'
+bash -n ops/worker.sh
+bash ops/worker.sh --render > "$base/kmj-kristi-worker.service"
+systemd-analyze verify "$base/kmj-kristi-worker.service"
+grep -Fxq 'User=kmjkristiworker' "$base/kmj-kristi-worker.service"
+grep -Fxq 'ProtectSystem=strict' "$base/kmj-kristi-worker.service"
+echo WORKER_UNIT=PASS

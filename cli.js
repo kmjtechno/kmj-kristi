@@ -1,9 +1,10 @@
+import {monitor} from './monitor.js'
 import {Skills} from "./skills.js"
 import {dashboard} from "./dashboard.js"
 import {once} from "node:events"
 import {codingAnswer,digest} from "./native.js"
 import {parse} from "./core.js"
-import {mkdirSync} from 'node:fs'
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -11,15 +12,32 @@ import {createInterface} from 'node:readline'
 import {Missions} from './core.js'
 import {bridge} from './adapters.js'
 
+// A single non-private coding test with no repository or mission context.
+if(process.argv[2]==='probe') {
+  const {probeNative}=await import('./probe.js')
+  const lines=createInterface({input:process.stdin})
+  try {
+    const token=(await lines[Symbol.asyncIterator]().next()).value
+    const passed=await probeNative(token)
+    console.log(passed?'KRISTI_NATIVE_PROBE=PASS':'KRISTI_NATIVE_PROBE=NO_MATCH')
+    process.exitCode=passed?0:1
+  } catch {
+    console.error('KRISTI_NATIVE_PROBE=BLOCKED_OR_UNAVAILABLE')
+    process.exitCode=1
+  } finally {lines.close()}
+  process.exit(process.exitCode)
+}
 const dir=process.env.KRISTI_HOME||join(homedir(),'.kmj-kristi')
 mkdirSync(dir,{recursive:true,mode:0o700})
 const q=new Missions(join(dir,'missions.db'))
-const host={answer:codingAnswer,read:bridge(process.env.KRISTI_MCP_TOKEN)}
+const token=process.env.CREDENTIALS_DIRECTORY && process.env.KRISTI_USE_MCP==='1'
+  ?readFileSync(join(process.env.CREDENTIALS_DIRECTORY,'mcp'),'utf8').trim():process.env.KRISTI_MCP_TOKEN
+const host={answer:codingAnswer,read:bridge(token)}
 const [cmd,key,...rest]=process.argv.slice(2)
 const print=x=>console.log(JSON.stringify(x??null))
 const modern='2026-07-28'
 const legacy=['2025-11-25','2025-06-18','2025-03-26']
-const serverInfo={name:'kmj-kristi',version:'0.3.0'}
+const serverInfo={name:'kmj-kristi',version:'0.4.0'}
 export function handle({id,method,params={}}) {
   if(id===undefined) return
   const reply={id,jsonrpc:'2.0'}
@@ -42,6 +60,19 @@ export function handle({id,method,params={}}) {
 }
 try {
   switch(cmd) {
+    case 'serve': {
+      const feed=token?monitor(host.read):null
+      const {server,key:secret}=dashboard(q,feed?.current)
+      server.listen(Number(process.env.KRISTI_PORT||18743),'127.0.0.1')
+      await once(server,'listening')
+      const url='http://127.0.0.1:'+server.address().port+'/'+secret
+      writeFileSync(join(dir,'dashboard.url'),url+'\n',{mode:0o600})
+      let stopping=false
+      const stop=()=>{stopping=true;server.close();feed?.close()}
+      process.once('SIGTERM',stop);process.once('SIGINT',stop)
+      while(!stopping){await q.drain(host);if(!stopping)await delay(1000)}
+      break
+    }
     case 'dashboard': {
       const {server,key:secret}=dashboard(q)
       server.listen(0,'127.0.0.1')

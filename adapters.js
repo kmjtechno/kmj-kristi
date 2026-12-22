@@ -17,7 +17,7 @@ export function modelFabric(createNativeModelFabricGeneration, config, consent) 
 
 export function bridge(token, request=fetch) {
   return async (name,args)=>{
-    if (!token || ![...actions.values()].some(([tool])=>tool && tool===name)) throw Error('Denied')
+    if (!token || (name!=='mission_status' && ![...actions.values()].some(([tool])=>tool && tool===name))) throw Error('Denied')
     const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream',
       Authorization:'Bearer '+token}
     const signal=AbortSignal.timeout(30000)
@@ -50,12 +50,16 @@ export function bridge(token, request=fetch) {
         return msg.result
       }
     }
-    const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.3.0'}})
+    const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.4.0'}})
     if(!['2025-06-18','2025-11-25','2025-03-26'].includes(init.protocolVersion)) throw Error('Protocol')
     headers['MCP-Protocol-Version']=init.protocolVersion
     await rpc('notifications/initialized',{},true)
     const result=await rpc('tools/call',{name,arguments:args})
     if (!Array.isArray(result.content) && !result.structuredContent) throw Error('Missing evidence')
-    return result.structuredContent??result.content
+    if(result.structuredContent) return result.structuredContent
+    if(result.content.length===1 && result.content[0]?.type==='text'){
+      try{return JSON.parse(result.content[0].text)}catch{}
+    }
+    return result.content
   }
 }

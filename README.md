@@ -1,6 +1,6 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner agent runtime, v0.3. Node 24.24 tested. No package installation required.
+Private single-owner agent runtime, v0.4. Node 24.24 tested. No package installation required.
 This version handles status, fleet reads and specifically approved coding questions.
 It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
 
@@ -77,7 +77,7 @@ single-use approval where applicable and durable receipts. Keep destructive acti
 
 Run `node cli.js dashboard` alongside the worker on the same machine.
 Open the temporary loopback URL printed to that terminal. Keep it private.
-This local view refreshes every five seconds and exposes IDs, states and attempt counts only.
+This local view refreshes every fifteen seconds and exposes IDs, states and attempt counts only.
 It is separate from the CodeBridge coordination mission and Main Platform owner portal.
 
 After the demo, run `node cli.js propose daily demo-01`. Inspect the source and
@@ -131,3 +131,37 @@ directory and its changes for review.
 ```sh
 rm /etc/systemd/system/kmj-codebridge-kmj-kristi.service.d/40-kristi-development.conf && systemctl daemon-reload && systemctl restart kmj-codebridge-kmj-kristi.service
 ```
+
+## 0.4 · First worker installation
+
+Run ops/worker.sh with the full checked-out commit from a pinned, clean HTTPS
+clone as root on KMJ-elite. The worker uses its own account, immutable source
+directory and state. Existing CodeBridge checkouts, grants and units stay intact.
+It starts at boot and listens only on 127.0.0.1:18743. No public port or provider
+credential is installed. Local status and memory work offline. For a local command
+use the service account, the service WorkingDirectory and its Node executable,
+with KRISTI_HOME=/var/lib/kmj-kristi-worker. Send SIGTERM to drain the current batch.
+
+The installer runs network-isolated tests, verifies a local HTTP response, restarts
+the unit, and checks URL rotation. On startup failure it removes the new unit but
+retains its account, code and state for inspection. To stop a healthy installation
+use systemctl disable --now kmj-kristi-worker.service. Keep the referenced Node
+runtime installed. The optional one-time coding probe reads a token silently from
+the owner's TTY. It uses the pinned native transport and the fixed JavaScript
+question in probe.js, discards the response after comparison, and never activates
+private repository transfer. Empty input skips it. It does not configure recurring
+inference. No-test or blocked results are not evidence of successful inference.
+
+Use a private SSH tunnel with matching local port 18743 to access the loopback
+dashboard. Read /var/lib/kmj-kristi-worker/dashboard.url on the host privately.
+Do not share the URL. It changes on restart. Local speech requires an installed
+Hindi or English browser voice. No microphone or cloud speech API is requested.
+The dashboard reports only local jobs unless supplied an independently authorized
+read-only CodeBridge OAuth token via systemd LoadCredential named mcp and
+KRISTI_USE_MCP=1. The optional monitor discards task text, device IDs and names,
+polls every 90 seconds, and shows unavailable on failure.
+
+OpenClaw and Hermes should launch cli.js mcp in a dedicated owner session with the
+intended KRISTI_HOME. The stdio interface exposes status only. Do not forward it
+to a shared chat or provide a messaging gateway with service credentials. Pairing
+external channels and validating actual voice hardware are separate owner actions.
