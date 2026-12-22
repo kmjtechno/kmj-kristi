@@ -1,1 +1,74 @@
-# kmj-kristi
+# Kristi · KMJ TECHNO
+
+Private single-owner agent runtime, v0.1. Node 24.24 tested. No package installation required.
+This version handles status, fleet reads and specifically approved coding questions.
+It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
+
+## First run
+
+Run these commands from the checkout in an owner-only OS account.
+
+```sh
+node --test
+node cli.js remember language Hindi
+node cli.js recall language
+node cli.js add demo-01 kaam batao
+node cli.js drain
+node cli.js history demo-01
+node cli.js get demo-01
+```
+
+Use a stable, non-sensitive mission ID. Reusing it with the same request is safe.
+The status result captures the queue during execution. Use `node cli.js status` for current states.
+Use `node cli.js worker` for continuous operation under your process supervisor.
+One worker process runs four tasks concurrently. Multiple processes increase the total.
+Read jobs have a 180-second lease and up to three attempts for selected transient HTTP failures.
+Interrupted model requests block for reconciliation. Verify the remote outcome before
+`node cli.js resume ID`. Resume resets the attempt budget. A done read means a response
+was collected. Inspect the actual evidence before reporting a successful remote job.
+
+## CodeBridge
+
+Use an owner-provisioned, scoped OAuth access token in KRISTI_MCP_TOKEN.
+No refresh or enrollment is performed. The remote endpoint is fixed to https://kmjtechno.com/mcp.
+Run `node cli.js add inventory-01 devices` then drain. Use only authorized IDs from inventory.
+Additional commands after the mission ID are `capacity DEVICE PROJECT` and
+`job DEVICE PROJECT JOB_ID`. No arbitrary MCP method or shell forwarding.
+
+## Coding inference
+
+Use a protected, read-only checkout of kmjtechno/kmj-codebridge with the three source
+versions pinned in native.js. Set KRISTI_CODEBRIDGE_ROOT to its root. Run node --test
+again to include the native transport contract test with simulated HTTP.
+If a pin changes, review upstream changes before updating it.
+Supply CODEBRIDGE_KMJ_MODELFABRIC_TOKEN through the service secret manager.
+Only use questions approved for private-source-coding transfer. Never submit credentials,
+customer data or confidential text via shell arguments. For example, review
+`node cli.js digest "Explain a Node event loop"` and set KRISTI_APPROVED_CODING_SHA256
+to the resulting digest without quotes for that question only. Then run
+`node cli.js add learn-01 ask "Explain a Node event loop"` and drain.
+The digest is a host allowlist, reusable until removed. It is not a passkey.
+The native worker checks the exact route and obtains a fresh admission ticket.
+No local models, direct third-party inference or paid fallback. No memory is attached to prompts.
+Model responses are untrusted data.
+
+## OpenClaw or Hermes
+
+Register a private stdio MCP server with command node and arguments
+["/absolute/path/to/kmj-kristi/cli.js","mcp"]. Use the same KRISTI_HOME.
+Only kristi_status is exposed. It returns up to 50 IDs, states and attempts.
+Do not provide the chat client with worker credentials or shell privileges.
+No public listener. No embedded OpenClaw, Hermes or LangGraph distribution.
+
+## Operating limits
+
+KRISTI_HOME defaults to ~/.kmj-kristi. Local SQLite holds plaintext notes, prompts,
+results and transition history. Use a protected directory on an encrypted local disk.
+Back up via SQLite online backup or stop all processes and copy the complete directory.
+This audit history is mutable by the OS owner. Do not expose the CLI as a multi-user API.
+For rollback stop the worker and retain the state directory. No platform migrations.
+
+Deployment still requires owner-scoped enrollment, a live read and model admission check,
+channel pairing, and validation of restart behavior on the intended host.
+Future write capabilities require Main Platform policy, independent verification,
+single-use approval where applicable and durable receipts. Keep destructive actions disabled.
