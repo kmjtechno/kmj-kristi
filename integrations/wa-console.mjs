@@ -40,15 +40,34 @@ export async function askSender(ask){
     if((await ask('Authorize '+n.slice(0,3)+'…'+n.slice(-4)+'? Type YES to save: ')).trim().toUpperCase()==='YES')return n
   }
 }
+// Match OpenClaw's live-first version selection. Parse only a numeric fallback.
+export async function selectVersion(live,request=fetch,excluded=null){
+  const usable=v=>Array.isArray(v)&&v.length===3&&v[0]===2&&v[1]===3000&&
+    Number.isSafeInteger(v[2])&&v[2]>0&&v[2]<=4294967295&&v[2]!==excluded
+  if(excluded===null){
+    try{
+      const r=await live({signal:AbortSignal.timeout(10000),redirect:'error'})
+      if(r.isLatest===true&&usable(r.version))return {source:'WEB',version:r.version}
+    }catch{}
+  }
+  const response=await request('https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/index.ts',
+    {signal:AbortSignal.timeout(10000),redirect:'error'})
+  if(!response.ok)throw Error()
+  const data=await response.text()
+  const match=data.match(/^const version\s*=\s*\[2,\s*3000,\s*(\d{1,10})\]/m)
+  const version=[2,3000,Number(match?.[1])]
+  if(!usable(version))throw Error()
+  return {source:'BAILEYS',version}
+}
 let stage=60
 async function main(){
   process.umask(0o077)
   if(process.getuid()===0)throw Error()
   const root=process.cwd()
   const ext=createRequire(root+'/extensions/whatsapp/package.json')
-  const {default:makeSocket,useMultiFileAuthState,DisconnectReason}=await import(pathToFileURL(ext.resolve('baileys')).href)
+  const {default:makeSocket,fetchLatestWaWebVersion,useMultiFileAuthState,DisconnectReason}=await import(pathToFileURL(ext.resolve('baileys')).href)
   const qr=createRequire(root+'/package.json')('qrcode')
-  if(typeof makeSocket!=='function'||typeof useMultiFileAuthState!=='function'||!DisconnectReason?.restartRequired)throw Error()
+  if(typeof fetchLatestWaWebVersion!=='function'||typeof makeSocket!=='function'||typeof useMultiFileAuthState!=='function'||!DisconnectReason?.restartRequired)throw Error()
   await qr.toString('offline',{type:'terminal',small:true})
   counts('hi');counts('en')
   if(process.argv[2]==='check'){console.log('WA_PREFLIGHT_PASS');return}
@@ -70,21 +89,25 @@ async function main(){
   const owner=readFileSync(file,'utf8')
   if(normalizeSender(owner)!==owner)throw Error()
   const quiet={level:'silent',child(){return this},trace(){},debug(){},info(){},warn(){},error(){},fatal(){}}
+  stage=80
+  let selected=await selectVersion(fetchLatestWaWebVersion)
   const seen=new Set()
   for(let i=0;i<3;i++){
     stage=65
     const {state,saveCreds}=await useMultiFileAuthState(dir+'/auth')
     stage=66
-    console.log('Connecting to WhatsApp…')
-    const socket=makeSocket({auth:state,logger:quiet,markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false})
-    let saves=Promise.resolve()
+    console.log('WA_VERSION_SOURCE='+selected.source+' WA_VERSION='+selected.version.join('.'))
+    const socket=makeSocket({version:selected.version,browser:['openclaw','cli','2026.12.17'],auth:state,logger:quiet,markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false})
+    let saves=Promise.resolve(),rejected=false,opened=false
     const restart=await new Promise((resolve,reject)=>{
       socket.ev.on('creds.update',()=>{saves=saves.then(saveCreds);saves.catch(()=>{stage=67;reject()})})
       socket.ev.on('connection.update',u=>{
         if(u.qr&&!state.creds.registered)qr.toString(u.qr,{type:'terminal',small:true}).then(console.log,()=>{stage=68;reject()})
+        if(u.connection==='open')opened=true
         if(u.connection==='open')console.log('LINKED. Send status or स्थिति from the authorized number. Replies appear only here. Ctrl+C to stop.')
         if(u.connection==='close'){
           const code=u.lastDisconnect?.error?.output?.statusCode
+          rejected=code===405&&!opened&&!state.creds.registered&&selected.source==='WEB'
           const known=[401,403,405,408,411,428,440,500,503,515]
           const idx=known.indexOf(code)
           stage=idx<0?69:70+idx
@@ -104,13 +127,16 @@ async function main(){
       })
     })
     await saves
-    if(!restart)break
+    if(rejected&&i<2){
+      try{selected=await selectVersion(fetchLatestWaWebVersion,fetch,selected.version[2])}
+      catch{break}
+    }else if(!restart)break
     if(i<2)await new Promise(done=>setTimeout(done,1500*(i+1)))
   }
   throw Error()
 }
 if(import.meta.main)main().then(()=>process.exit(0),()=>{
   const labels=['PREFLIGHT','DIRECTORY','INPUT','SAVE_OWNER','READ_OWNER','AUTH_STATE','SOCKET','SAVE_AUTH','QR']
-  console.error('WA_STAGE='+(labels[stage-60]??'DISCONNECT')+' RC='+stage+'. Existing files retained.')
+  console.error('WA_STAGE='+(stage===80?'VERSION_LOOKUP':labels[stage-60]??'DISCONNECT')+' RC='+stage+'. Existing files retained.')
   process.exit(stage)
 })
