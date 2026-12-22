@@ -41,6 +41,7 @@ export class Missions {
         INSERT INTO events(id,state) VALUES(new.id,new.state); END;
       CREATE TRIGGER IF NOT EXISTS moved AFTER UPDATE OF state ON jobs BEGIN
         INSERT INTO events(id,state) VALUES(new.id,new.state); END;
+      CREATE TABLE IF NOT EXISTS model_pause(id INTEGER PRIMARY KEY CHECK(id=1),until_ms INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS memory(k TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
   }
@@ -61,6 +62,29 @@ export class Missions {
   resume(id) {
     return this.db.prepare("UPDATE jobs SET state='queued',due=0,attempt=0 WHERE id=? AND state IN ('blocked','failed')").run(id).changes
   }
+  // Observe the native transport without reading credentials, prompts or response bodies.
+  guardedAnswer(answer,request=fetch) {
+    const pause=this.db.prepare("INSERT INTO model_pause VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until_ms=max(until_ms,excluded.until_ms)")
+    return async question=>{
+      let limited=false
+      try {
+        return await answer(question,undefined,async(url,options)=>{
+          const response=await request(url,options)
+          if(response.status===429){
+            limited=true
+            const now=Date.now()
+            const retry=response.headers.get('retry-after')?.trim()??''
+            const deadline=/^[0-9]+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry)
+            pause.run(Math.max(now+120000,Number.isSafeInteger(deadline)?deadline:0))
+          }
+          return response
+        })
+      } catch(error) {
+        if(limited)throw Object.assign(Error('Rate limited'),{modelLimited:true})
+        throw error
+      }
+    }
+  }
   claim() {
     // Never auto-replay a model submission after an ambiguous crash.
     this.db.exec(`UPDATE jobs SET state='blocked',lease=NULL WHERE state='running'
@@ -68,6 +92,10 @@ export class Missions {
     return this.db.prepare(`UPDATE jobs SET state='running',lease=?,due=unixepoch()+180,attempt=attempt+1
       WHERE rowid=(SELECT rowid FROM jobs WHERE state IN ('queued','running') AND due<=unixepoch()
       AND attempt<3 AND (state='queued' OR json_extract(input,'$.action')!='ask')
+      AND (json_extract(input,'$.action')!='ask' OR (
+        NOT EXISTS(SELECT 1 FROM model_pause WHERE until_ms>unixepoch()*1000)
+        AND NOT EXISTS(SELECT 1 FROM jobs active WHERE active.state='running'
+          AND json_extract(active.input,'$.action')='ask')))
       ORDER BY rowid LIMIT 1) RETURNING *`).get(randomUUID())
   }
   finish(job,state,result) {
@@ -95,7 +123,7 @@ export class Missions {
     } catch (e) {
       const retry=action!=='ask' && e.retryable===true
       this.finish(job,retry ? (job.attempt<3?'queued':'failed'):'blocked',
-        action==='ask'?'MODEL_ADMISSION_OR_RESPONSE_FAILED':'READ_UNAVAILABLE')
+        action==='ask'?(e?.modelLimited?'MODEL_RATE_LIMITED':'MODEL_ADMISSION_OR_RESPONSE_FAILED'):'READ_UNAVAILABLE')
     }
     return true
   }
