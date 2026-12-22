@@ -30,9 +30,10 @@ export function dashboard(queue,current=()=>null) {
     }
     if(req.method!=='GET'){res.writeHead(405);res.end();return}
     const jobs=queue.list()
-    const stats=current()
+    const sample=current()
+    const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000?sample:null
     const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
-    const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Date(stats.at).toISOString()}`:'CodeBridge · Live summary unavailable'
+    const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'}).format(stats.at)+' IST'}`:'CodeBridge · Live summary unavailable'
     const done=jobs.filter(j=>j.state==='done').length
     const blocked=jobs.filter(j=>['blocked','failed'].includes(j.state)).length
     const rows=jobs.map(({id,state,attempt})=>{
@@ -61,15 +62,19 @@ export function dashboard(queue,current=()=>null) {
     <script nonce="${nonce}">
     const speech=window.speechSynthesis
     const field=document.getElementById('question'),reply=document.getElementById('reply')
-    let last
+    let last,sequence=0
     document.getElementById('query').onsubmit=async e=>{
       e.preventDefault()
+      const request=++sequence
+      last=null
       try {
         const res=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:field.value})})
         if(!res.ok)throw Error()
-        last=await res.json()
+        const result=await res.json()
+        if(request!==sequence)return
+        last=result
         reply.textContent=last.text
-      }catch{reply.textContent='Could not read mission state.'}
+      }catch{if(request===sequence)reply.textContent='Could not read mission state.'}
     }
     function speak(lang,text){
       const voice=speech?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith(lang))
