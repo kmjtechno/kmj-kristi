@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Run from the root-owned private release clone with the reviewed full commit ID.
+set -Eeuo pipefail
+umask 077
+rev=${1:-}
+[[ $rev =~ ^[0-9a-f]{40}$ && $EUID == 0 && $(hostname -s) == KMJ-elite ]]
+exec 9>/run/kmj-kristi-worker.lock
+flock -n 9
+[[ $(git remote get-url origin) == https://github.com/kmjtechno/kmj-kristi.git ]]
+[[ $(git rev-parse HEAD) == "$rev" && -z $(git status --porcelain) ]]
+git merge-base --is-ancestor 5cee9b7b676956d704e7135fdfa010b68c6ee6c5 "$rev"
+unit=kmj-kristi-worker.service
+agent=kmj-codebridge-kmj-kristi.service
+state=/var/lib/kmj-kristi-worker
+old=e0a116787479edfc98b8e527db706277976800a5
+dev=/srv/kmj-kristi-dev-e0a116787479
+drop=/etc/systemd/system/$unit.d
+override=$drop/60-kristi-release.conf
+prop(){ systemctl show "$1" -p "$2" --value; }
+asdev(){ runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin git -c core.hooksPath=/dev/null -C "$dev" "$@"; }
+clean(){ [[ $(asdev rev-parse HEAD) == "$1" && $(asdev status --porcelain --branch) == '## kristi-development' ]]; }
+systemctl is-active --quiet "$agent"
+systemctl is-active --quiet "$unit"
+[[ $(prop "$agent" User) == kmjkristicb && $(prop "$unit" User) == kmjkristiworker ]]
+[[ ! -L $dev && ! -L $drop && ! -e $override && ! -L $override ]]
+clean "$old"
+git merge-base --is-ancestor "$old" "$rev"
+pid=$(prop "$unit" MainPID)
+node=$(readlink -f "/proc/$pid/exe")
+prior=$(readlink -f "/proc/$pid/cwd")
+runtime=$(readlink -f "/proc/$(prop "$agent" MainPID)/cwd")
+[[ $prior == /opt/kmj-kristi/56466f199411* && $runtime =~ ^/opt/kmj-codebridge-stable/releases/[a-zA-Z0-9._-]+$ ]]
+[[ $node =~ ^/(opt|usr)/[a-zA-Z0-9._/-]+$ && $(stat -c %u "$node") == 0 && -z $(find "$node" -perm /022 -print) ]]
+[[ $("$node" -p 'process.versions.node.split(".")[0]') == 24 ]]
+"$node" --input-type=module <<'JS'
+import fs from 'node:fs'
+const cfg=JSON.parse(fs.readFileSync('/var/lib/kmj-kristi-enrollment/development.json'))
+if(cfg.id!=='kmj-kristi-kmj-elite'||cfg.tenant!=='01a0f7db-cb5b-7093-b964-acd4f673bbd7'||cfg.projects.length!==1||cfg.projects[0].id!=='kmj-kristi'||cfg.projects[0].root!=='/srv/kmj-kristi-dev-e0a116787479')process.exit(1)
+JS
+dest=$(mktemp -d "/opt/kmj-kristi/$rev.XXXXXXXX")
+git archive "$rev" | tar -x --no-same-owner -C "$dest"
+chgrp -R kmjkristiworker "$dest"
+chmod -R u=rwX,g=rX,o= "$dest"
+systemd-run --quiet --wait --pipe --collect --uid=kmjkristiworker -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes -p InaccessiblePaths="$state" --working-directory="$dest" --setenv=KRISTI_CODEBRIDGE_ROOT="$runtime" "$node" --test --test-reporter=dot
+backup=$(mktemp -d /var/backups/kmj-kristi.XXXXXXXX)
+systemctl cat "$unit" > "$backup/previous.unit"
+asdev bundle create - --all > "$backup/development.bundle"
+bundle=$(mktemp /srv/kristi-bundle.XXXXXXXX)
+trap 'rm -f "$bundle"' EXIT
+git bundle create - HEAD > "$bundle"
+chgrp kmjkristicb "$bundle"
+chmod 640 "$bundle"
+asdev fetch --no-tags "$bundle" HEAD
+[[ $(asdev rev-parse FETCH_HEAD) == "$rev" ]]
+health(){
+  local url
+  for i in {1..20}; do
+    url=$(cat "$state/dashboard.url" 2>/dev/null || true)
+    if [[ $url =~ ^http://127\.0\.0\.1:18743/[a-f0-9]{48}$ && $url != "$1" ]] &&
+      systemctl is-active --quiet "$unit" &&
+      printf 'url = "%s"\n' "$url" | curl -qfsS --max-time 2 --noproxy '*' --config - | grep 'Mission Control' >/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+health ''
+first=$(cat "$state/dashboard.url")
+clean "$old"
+mkdir -p "$drop"
+printf '[Service]\nWorkingDirectory=%s\nExecStart=\nExecStart=%s %s/cli.js serve\n' "$dest" "$node" "$dest" > "$backup/candidate.conf"
+rollback(){
+  trap - ERR INT TERM
+  set +e
+  rm -f "$override"
+  systemctl daemon-reload && systemctl restart "$unit" && health '' && echo PREVIOUS_WORKER_ACTIVE || echo WORKER_REVIEW_REQUIRED
+  if clean "$rev"; then asdev switch -c "kristi-recovery-${rev:0:12}" "$old" && echo DEV_RECOVERY_BRANCH_ACTIVE; fi
+  exit 1
+}
+trap rollback ERR INT TERM
+systemctl stop "$unit"
+cp -a "$state" "$backup/state"
+install -m644 "$backup/candidate.conf" "$override"
+systemctl daemon-reload
+systemctl start "$unit"
+health "$first"
+test "$(readlink -f "/proc/$(prop "$unit" MainPID)/cwd")" = "$dest"
+test "$(prop "$unit" NRestarts)" = 0
+clean "$old"
+asdev merge --ff-only "$rev"
+clean "$rev"
+systemctl is-active --quiet "$agent"
+trap - ERR INT TERM
+echo "WORKER_HEALTH=PASS DEV=$rev BACKUP=$backup GATEWAY_READBACK_REQUIRED"
