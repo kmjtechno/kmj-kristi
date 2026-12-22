@@ -50,7 +50,7 @@ export function bridge(token, request=fetch) {
         return msg.result
       }
     }
-    const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.4.0'}})
+    const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.5.0'}})
     if(!['2025-06-18','2025-11-25','2025-03-26'].includes(init.protocolVersion)) throw Error('Protocol')
     headers['MCP-Protocol-Version']=init.protocolVersion
     await rpc('notifications/initialized',{},true)

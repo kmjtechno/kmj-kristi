@@ -1,6 +1,6 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner agent runtime, v0.4. Node 24.24 tested. No package installation required.
+Private single-owner agent runtime, v0.5. Node 24.24 tested. No package installation required.
 This version handles status, fleet reads and specifically approved coding questions.
 It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
 
@@ -165,3 +165,22 @@ OpenClaw and Hermes should launch cli.js mcp in a dedicated owner session with t
 intended KRISTI_HOME. The stdio interface exposes status only. Do not forward it
 to a shared chat or provide a messaging gateway with service credentials. Pairing
 external channels and validating actual voice hardware are separate owner actions.
+
+## 0.5 · Integration checkpoint, pending deployment
+
+The loopback dashboard answers bounded English, Hindi and Hinglish status questions.
+It does not send questions to providers. Only counts and task states are returned.
+Run node channels.js openclaw or node channels.js hermes with an absolute private
+state path as the non-root owner. Merge the emitted fragment in an owner-only
+profile. Tests exercise a real stdio process, not external clients or phone pairing.
+
+ops/models.mjs checks a coding plan via stdin without sending source or a prompt.
+A plan does not prove admission. ops/agent-config.mjs stages an optional six-gate
+configuration and strictly bounded final-newline repair. Neither is active yet.
+The generator does not bind a supervisor, activate a unit or alter existing grants.
+
+Do not repeat the first-install scripts on the existing host. Next, implement a
+pinned upgrade of the worker and development checkout with separate backups,
+rollback, a clean-tree preflight, verified device binding, offline QA and health checks.
+Verify the Kristi-specific signed supervisor profile before enabling privileged operations.
+Preserve private-source consent, verified-free cloud policy and signed concurrency limits.

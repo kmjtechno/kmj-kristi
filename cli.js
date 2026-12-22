@@ -27,6 +27,7 @@ if(process.argv[2]==='probe') {
   } finally {lines.close()}
   process.exit(process.exitCode)
 }
+process.umask(0o077)
 const dir=process.env.KRISTI_HOME||join(homedir(),'.kmj-kristi')
 mkdirSync(dir,{recursive:true,mode:0o700})
 const q=new Missions(join(dir,'missions.db'))
@@ -37,7 +38,7 @@ const [cmd,key,...rest]=process.argv.slice(2)
 const print=x=>console.log(JSON.stringify(x??null))
 const modern='2026-07-28'
 const legacy=['2025-11-25','2025-06-18','2025-03-26']
-const serverInfo={name:'kmj-kristi',version:'0.4.0'}
+const serverInfo={name:'kmj-kristi',version:'0.5.0'}
 export function handle({id,method,params={}}) {
   if(id===undefined) return
   const reply={id,jsonrpc:'2.0'}

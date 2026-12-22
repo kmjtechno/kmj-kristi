@@ -1,16 +1,34 @@
+import {answer} from './assistant.js'
 import {createServer} from 'node:http'
 import {randomBytes} from 'node:crypto'
 
 export function dashboard(queue,current=()=>null) {
   const key=randomBytes(24).toString('hex')
-  const server=createServer((req,res)=>{
+  const server=createServer(async (req,res)=>{
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     const nonce=randomBytes(18).toString('hex')
-    res.setHeader('Content-Security-Policy',"script-src 'nonce-"+nonce+"'; "+"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-    if(req.method!=='GET'||req.headers.host!=='127.0.0.1:'+server.address().port||req.url!=='/'+key) {
-      res.writeHead(404);res.end();return
+    res.setHeader('Content-Security-Policy',"script-src 'nonce-"+nonce+"'; "+"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+    const host='127.0.0.1:'+server.address().port
+    if(req.headers.host!==host||req.url!=='/'+key) {res.writeHead(404);res.end();return}
+    if(req.method==='POST'){
+      if(req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json'){
+        res.writeHead(403);res.end();return
+      }
+      try{
+        let body=''
+        for await(const part of req){
+          body+=part.toString('latin1')
+          if(body.length>2048)throw Error()
+        }
+        const {question}=JSON.parse(Buffer.from(body,'latin1').toString('utf8'))
+        if(typeof question!=='string'||question.length>200)throw Error()
+        res.setHeader('Content-Type','application/json')
+        res.end(JSON.stringify(answer(question,queue,current())))
+      }catch{res.writeHead(400);res.end()}
+      return
     }
+    if(req.method!=='GET'){res.writeHead(405);res.end();return}
     const jobs=queue.list()
     const stats=current()
     const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
@@ -30,22 +48,37 @@ export function dashboard(queue,current=()=>null) {
     table{width:100%;border-collapse:collapse;text-align:left;background:#191b21}
     td,th{padding:14px 8px;border-bottom:1px solid #30323b;overflow-wrap:anywhere}
     .done{color:#74deb3}.blocked,.failed{color:#ff8292}.running{color:#82baff}button{background:#242632;border:1px solid #454654;color:white;border-radius:8px;padding:10px;cursor:pointer}
-    section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}</style>
+    section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}form{display:flex;gap:10px;flex-wrap:wrap}input{flex:1;min-width:170px;color:white;background:#171921;border:1px solid #595a62;padding:14px;border-radius:8px;font:inherit}
+    #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}</style>
     <header>KMJ TECHNO / KRISTI<h1>Mission Control</h1></header>
     <p>${remote}</p>
+    <form id="query"><input id="question" maxlength="200" autocomplete="off" aria-label="Ask Kristi" placeholder="काम बताओ · blockers · mission · job ID" required>
+    <button id="ask" type="submit">Ask Kristi</button></form>
+    <output id="reply" aria-live="polite">Read-only questions about your missions. No cloud transfer.</output>
     <section><strong>${done} done · ${blocked} need attention</strong>
     <button id="hi" lang="hi">हिंदी में सुनें</button><button id="en">Listen in English</button></section>
     <small id="feedback" role="status">Latest 50 local missions · Refreshes every 15 seconds</small>
     <script nonce="${nonce}">
     const speech=window.speechSynthesis
+    const field=document.getElementById('question'),reply=document.getElementById('reply')
+    let last
+    document.getElementById('query').onsubmit=async e=>{
+      e.preventDefault()
+      try {
+        const res=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:field.value})})
+        if(!res.ok)throw Error()
+        last=await res.json()
+        reply.textContent=last.text
+      }catch{reply.textContent='Could not read mission state.'}
+    }
     function speak(lang,text){
       const voice=speech?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith(lang))
       if(!voice){document.getElementById('feedback').textContent='No local voice available for this language.';return}
       const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;speech.cancel();speech.speak(u)
     }
-    document.getElementById('hi').onclick=()=>speak('hi','${done} काम पूरे हुए। ${blocked} कामों पर ध्यान देना है।')
-    document.getElementById('en').onclick=()=>speak('en','${done} completed. ${blocked} need attention.')
-    setInterval(()=>{if(!document.hidden && !speech?.speaking) location.reload()},15000)
+    document.getElementById('hi').onclick=()=>last?.lang==='hi'?speak('hi',last.text):speak('hi','${done} काम पूरे हुए। ${blocked} कामों पर ध्यान देना है।')
+    document.getElementById('en').onclick=()=>last?.lang==='en'?speak('en',last.text):speak('en','${done} completed. ${blocked} need attention.')
+    setInterval(()=>{if(!field.value && document.activeElement!==field && !document.hidden && !speech?.speaking) location.reload()},15000)
     </script>
     <table><thead><tr><th>Mission</th><th>State</th><th>Attempts</th></tr></thead>
     <tbody>${rows||'<tr><td colspan="3">No missions yet</td></tr>'}</tbody></table></html>`)
