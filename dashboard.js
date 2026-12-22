@@ -30,9 +30,15 @@ export function dashboard(queue,current=()=>null) {
     }
     if(req.method!=='GET'){res.writeHead(405);res.end();return}
     const jobs=queue.list()
-    const stats=current()
+    const until=queue.db?.prepare("SELECT until_ms FROM model_pause WHERE id=1").get()?.until_ms
+    const pause=Number.isSafeInteger(until) && until>Date.now() && until<=8640000000000000
+      ? '<p role="status" class="blocked">AI jobs paused until '+new Intl.DateTimeFormat('en-GB',{
+          timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'
+        }).format(until)+' IST. Local status checks remain available.</p>' : ''
+    const sample=current()
+    const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000?sample:null
     const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
-    const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Date(stats.at).toISOString()}`:'CodeBridge · Live summary unavailable'
+    const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'}).format(stats.at)+' IST'}`:'CodeBridge · Live summary unavailable'
     const done=jobs.filter(j=>j.state==='done').length
     const blocked=jobs.filter(j=>['blocked','failed'].includes(j.state)).length
     const rows=jobs.map(({id,state,attempt})=>{
@@ -51,7 +57,7 @@ export function dashboard(queue,current=()=>null) {
     section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}form{display:flex;gap:10px;flex-wrap:wrap}input{flex:1;min-width:170px;color:white;background:#171921;border:1px solid #595a62;padding:14px;border-radius:8px;font:inherit}
     #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}</style>
     <header>KMJ TECHNO / KRISTI<h1>Mission Control</h1></header>
-    <p>${remote}</p>
+    <p>${remote}</p>${pause}
     <form id="query"><input id="question" maxlength="200" autocomplete="off" aria-label="Ask Kristi" placeholder="काम बताओ · blockers · mission · job ID" required>
     <button id="ask" type="submit">Ask Kristi</button></form>
     <output id="reply" aria-live="polite">Read-only questions about your missions. No cloud transfer.</output>
@@ -61,15 +67,19 @@ export function dashboard(queue,current=()=>null) {
     <script nonce="${nonce}">
     const speech=window.speechSynthesis
     const field=document.getElementById('question'),reply=document.getElementById('reply')
-    let last
+    let last,sequence=0
     document.getElementById('query').onsubmit=async e=>{
       e.preventDefault()
+      const request=++sequence
+      last=null
       try {
         const res=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:field.value})})
         if(!res.ok)throw Error()
-        last=await res.json()
+        const result=await res.json()
+        if(request!==sequence)return
+        last=result
         reply.textContent=last.text
-      }catch{reply.textContent='Could not read mission state.'}
+      }catch{if(request===sequence)reply.textContent='Could not read mission state.'}
     }
     function speak(lang,text){
       const voice=speech?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith(lang))
