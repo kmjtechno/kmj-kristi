@@ -33,7 +33,7 @@ mkdirSync(dir,{recursive:true,mode:0o700})
 const q=new Missions(join(dir,'missions.db'))
 const token=process.env.CREDENTIALS_DIRECTORY && process.env.KRISTI_USE_MCP==='1'
   ?readFileSync(join(process.env.CREDENTIALS_DIRECTORY,'mcp'),'utf8').trim():process.env.KRISTI_MCP_TOKEN
-const host={answer:codingAnswer,read:bridge(token)}
+const host={answer:q.guardedAnswer(codingAnswer),read:bridge(token)}
 const [cmd,key,...rest]=process.argv.slice(2)
 const print=x=>console.log(JSON.stringify(x??null))
 const modern='2026-07-28'
