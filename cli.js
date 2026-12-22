@@ -1,3 +1,6 @@
+import {Skills} from "./skills.js"
+import {dashboard} from "./dashboard.js"
+import {once} from "node:events"
 import {codingAnswer,digest} from "./native.js"
 import {parse} from "./core.js"
 import {mkdirSync} from 'node:fs'
@@ -18,7 +21,7 @@ export function handle({id,method,params={}}) {
   if(id===undefined) return
   const reply={id,jsonrpc:'2.0'}
   if(method==='initialize') return {...reply,result:{protocolVersion:'2025-06-18',
-    capabilities:{tools:{}},serverInfo:{name:'kmj-kristi',version:'0.1.0'}}}
+    capabilities:{tools:{}},serverInfo:{name:'kmj-kristi',version:'0.2.0'}}}
   if(method==='ping') return {...reply,result:{}}
   if(method==='tools/list') return {...reply,result:{tools:[{name:'kristi_status',
     description:'Latest 50 mission IDs, states and attempt counts',inputSchema:{type:'object',properties:{},additionalProperties:false}}]}}
@@ -28,6 +31,19 @@ export function handle({id,method,params={}}) {
 }
 try {
   switch(cmd) {
+    case 'dashboard': {
+      const {server,key:secret}=dashboard(q)
+      server.listen(0,'127.0.0.1')
+      await once(server,'listening')
+      console.log('http://127.0.0.1:'+server.address().port+'/'+secret)
+      await once(server,'close')
+      break
+    }
+    case 'propose': print(new Skills(q).propose(key,rest[0])); break
+    case 'versions': print(new Skills(q).inspect(key)); break
+    case 'approve': case 'rollback':
+      new Skills(q).select(key,Number(rest[0]),cmd==='approve'); break
+    case 'skill': print(new Skills(q).run(key,rest[0])); break
     case 'digest': print(digest(parse(['ask',key,...rest].join(' ')).params.question)); break
     case 'add': print(q.add(rest.join(' '),key)); break
     case 'get': print(q.get(key)); break

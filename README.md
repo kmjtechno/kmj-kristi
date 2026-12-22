@@ -1,6 +1,6 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner agent runtime, v0.1. Node 24.24 tested. No package installation required.
+Private single-owner agent runtime, v0.2. Node 24.24 tested. No package installation required.
 This version handles status, fleet reads and specifically approved coding questions.
 It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
 
@@ -72,3 +72,18 @@ Deployment still requires owner-scoped enrollment, a live read and model admissi
 channel pairing, and validation of restart behavior on the intended host.
 Future write capabilities require Main Platform policy, independent verification,
 single-use approval where applicable and durable receipts. Keep destructive actions disabled.
+
+## Owner console and reviewed recipes
+
+Run `node cli.js dashboard` alongside the worker on the same machine.
+Open the temporary loopback URL printed to that terminal. Keep it private.
+This local view refreshes every five seconds and exposes IDs, states and attempt counts only.
+It is separate from the CodeBridge coordination mission and Main Platform owner portal.
+
+After the demo, run `node cli.js propose daily demo-01`. Inspect the source and
+exact read request with `node cli.js versions daily`. Use the returned integer
+in place of VERSION in `node cli.js approve daily VERSION`. Then queue another
+read with `node cli.js skill daily demo-02`. To restore a previously approved
+version, use `node cli.js rollback daily VERSION`. Only trusted local operators
+with database access should use this CLI. A recipe reuses the validated input,
+never the remote response. Model requests and shell commands are excluded.

@@ -126,3 +126,59 @@ test('native CodeBridge transport against simulated admission and completion',
     assert.equal(count,2)
     await assert.rejects(codingAnswer('hello',env,async()=>Response.json({object:'list'})))
   })
+import {Skills} from './skills.js'
+import {dashboard} from './dashboard.js'
+import {once} from 'node:events'
+test('review, source tracking, reuse and rollback',async()=>{
+  const q=queue(), s=new Skills(q)
+  q.add('status','one');q.add('devices','two')
+  assert.throws(()=>s.propose('daily','one'))
+  await q.drain({read:async()=>[]})
+  const a=s.propose('daily','one'),b=s.propose('daily','two')
+  assert.throws(()=>s.run('daily','next'))
+  assert.throws(()=>s.select('daily',a.version))
+  s.select('daily',a.version,true)
+  assert.throws(()=>s.select('daily',b.version))
+  s.select('daily',b.version,true)
+  s.select('daily',a.version)
+  assert.equal(s.inspect('daily').find(r=>r.active).source,'one')
+  assert.equal(q.get(s.run('daily','next')).input,q.get('one').input)
+})
+test('generated output cannot become a skill',async()=>{
+  const q=queue(),id=q.add('ask test')
+  await q.step({answer:async()=>({text:'status'})})
+  assert.throws(()=>new Skills(q).propose('attack',id))
+})
+test('dashboard rejects unauthenticated access and hides prompts',async t=>{
+  const q=queue()
+  q.add('ask confidential','mission-1')
+  const {server,key}=dashboard(q)
+  server.listen(0,'127.0.0.1');await once(server,'listening')
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port+'/'
+  assert.equal((await fetch(base)).status,404)
+  const page=await (await fetch(base+key)).text()
+  assert.match(page,/mission-1/)
+  assert.doesNotMatch(page,/confidential/)
+})
+import {spawnSync} from 'node:child_process'
+test('abrupt worker exit recovers reads and holds ambiguous AI requests',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kristi-crash-'))
+  t.after(()=>rmSync(dir,{recursive:true}))
+  const path=join(dir,'missions.db')
+  const child=spawnSync(process.execPath,['--input-type=module','-e',`
+    import {Missions} from './core.js'
+    const q=new Missions(process.argv[1])
+    q.add('status','read'); q.add('ask hello','model')
+    q.claim();q.claim();process.exit(77)
+  `,path])
+  assert.equal(child.status,77)
+  const q=new Missions(path)
+  q.db.exec('UPDATE jobs SET due=0')
+  await q.drain()
+  assert.equal(q.get('read').state,'done')
+  assert.equal(q.get('read').attempt,2)
+  assert.equal(q.get('model').state,'blocked')
+  assert.equal(q.get('model').attempt,1)
+  q.db.close()
+})
