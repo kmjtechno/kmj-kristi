@@ -43,27 +43,45 @@ model=CONFIG_UNAVAILABLE
 file=/etc/kmj-modelfabric/codebridge-native.env
 [[ -f $file && ! -L $file && $(stat -c %u:%a "$file") == 0:600 ]]
 model=CHECK_FAILED
-out=$(python3 -I - "$file" <<'PY' | runuser -u kmjkristiworker -- env -i PATH=/usr/bin:/bin KRISTI_CODEBRIDGE_ROOT="$c" timeout 180 "$n" --input-type=module -e '
+out=$(python3 -I - "$file" <<'PY' | runuser -u kmjkristiworker -- env -i PATH=/usr/bin:/bin KRISTI_CODEBRIDGE_ROOT="$c" timeout 1000 "$n" --input-type=module -e '
 import {check} from "./ops/free-check.mjs"
 import {readFileSync} from "node:fs"
-let step="START",code=0,sent=false
-const result=await check(readFileSync(0,"utf8").trim(),async(url,opt)=>{
-  if(opt.headers["X-ModelFabric-Policy"]!=="strict-free-cloud"||opt.redirect!=="error"||sent)throw Error()
-  const api="https://kmjtechno.com/api/modelfabric/v1/"
-  if(url===api+"models"&&opt.method==="GET")step=opt.headers["X-ModelFabric-Request-Digest"]?"ADMISSION":"PLAN"
-  else if(url===api+"chat/completions"&&opt.method==="POST"&&step==="ADMISSION"){step="GENERATION";sent=true}
-  else throw Error()
-  code=0
-  const r=await fetch(url,opt)
-  code=r.status
-  return r
-})
-console.log(result+"_"+step+"_"+code)'
+import {setTimeout as pause} from "node:timers/promises"
+const key=readFileSync(0,"utf8").trim()
+let first=0
+for(let attempt=1;attempt<=2;attempt++){
+  let step="START",code=0,sent=false,wait=0
+  const result=await check(key,async(url,opt)=>{
+    if(opt.headers["X-ModelFabric-Policy"]!=="strict-free-cloud"||opt.redirect!=="error"||sent)throw Error()
+    const api="https://kmjtechno.com/api/modelfabric/v1/"
+    if(url===api+"models"&&opt.method==="GET")step=opt.headers["X-ModelFabric-Request-Digest"]?"ADMISSION":"PLAN"
+    else if(url===api+"chat/completions"&&opt.method==="POST"&&step==="ADMISSION"&&opt.headers["X-ModelFabric-Admission-Ticket"]){step="GENERATION";sent=true}
+    else throw Error()
+    code=0
+    const r=await fetch(url,opt)
+    code=r.status
+    if(code===429){
+      const hint=r.headers.get("retry-after")
+      if(/^[1-9]\d{0,8}$/.test(hint))wait=Number(hint)
+      await r.body?.cancel().catch(()=>{})
+    }
+    return r
+  })
+  // The only prompt here is the fixed public readiness fixture. No private prompt replay.
+  if(attempt===1&&code===429&&wait>0&&wait<=600){
+    first=wait
+    console.error("MODEL_COOLDOWN_SECONDS="+wait)
+    await pause((wait+2)*1000)
+    continue
+  }
+  console.log(result+"_"+step+"_"+code+" ATTEMPTS="+attempt+" WAIT_HINT="+first+" RETRY_AFTER="+wait)
+  break
+}'
 import re,sys
 with open(sys.argv[1],'rb') as f:
     values=re.findall(rb"""(?m)^[ \t]*(?:export[ \t]+)?CODEBRIDGE_KMJ_MODELFABRIC_TOKEN[ \t]*=[ \t]*(['"]?)(kmjmf_[A-Za-z0-9]{48})\1[ \t]*\r?$""",f.read())
 if len(values)==1: sys.stdout.buffer.write(values[0][1])
 PY
 )
-[[ $out =~ ^[A-Z_]{3,80}_[0-9]{1,3}$ ]]
+[[ $out =~ ^[A-Z_]{3,80}_[0-9]{1,3}\ ATTEMPTS=[12]\ WAIT_HINT=[0-9]{1,3}\ RETRY_AFTER=[0-9]{1,9}$ ]]
 model=$out
