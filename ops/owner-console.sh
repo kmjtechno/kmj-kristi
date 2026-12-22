@@ -35,8 +35,16 @@ if [[ $url =~ ^http://127\.0\.0\.1:18743/[a-f0-9]{48}$ ]] &&
 unset url
 wa=FAIL
 if run check </dev/null; then wa=PASS; fi
-printf 'DASHBOARD_HTML=%s WA_PREFLIGHT=%s VOICE_HARDWARE=UNVERIFIED PAIRING=UNVERIFIED\n' "$dashboard" "$wa" |
+receipt(){
+  printf 'DASHBOARD_HTML=%s WA_PREFLIGHT=%s VOICE_HARDWARE=UNVERIFIED PAIRING=UNVERIFIED LINK_RC=%s\n' "$dashboard" "$wa" "$1" |
   runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin bash -c 'set -eu; umask 077; cd /srv/kmj-kristi-dev-e0a116787479; test ! -L state; cd state; tmp=$(mktemp .console.XXXXXXXX); cat > "$tmp"; mv -T "$tmp" kristi-console.txt; cat kristi-console.txt'
+}
+receipt NOT_STARTED
 [[ $wa == PASS ]]
 read -r -p 'Type LINK to connect a separate WhatsApp account for terminal-only status, or Enter to exit: ' answer
-if [[ $answer == LINK ]]; then run link; fi
+if [[ $answer == LINK ]]; then
+  rc=0
+  run link || rc=$?
+  receipt "$rc"
+  exit "$rc"
+fi
