@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 umask 077
 rev=${1:-}
+mode=${2:---check}
+[[ $mode == --check || $mode == --activate ]]
 [[ $rev =~ ^[0-9a-f]{40}$ && $EUID == 0 && $(hostname -s) == KMJ-elite ]]
 exec 9>/run/kmj-kristi-worker.lock
 flock -n 9
@@ -29,7 +31,7 @@ pid=$(prop "$unit" MainPID)
 node=$(readlink -f "/proc/$pid/exe")
 prior=$(readlink -f "/proc/$pid/cwd")
 runtime=$(readlink -f "/proc/$(prop "$agent" MainPID)/cwd")
-[[ $prior == /opt/kmj-kristi/56466f199411* && $runtime =~ ^/opt/kmj-codebridge-stable/releases/[a-zA-Z0-9._-]+$ ]]
+[[ $prior == /opt/kmj-kristi/56466f199411c26d72e732a0950dc0c0baf50353.* && $runtime =~ ^/opt/kmj-codebridge-stable/releases/[a-zA-Z0-9._-]+$ ]]
 [[ $node =~ ^/(opt|usr)/[a-zA-Z0-9._/-]+$ && $(stat -c %u "$node") == 0 && -z $(find "$node" -perm /022 -print) ]]
 [[ $("$node" -p 'process.versions.node.split(".")[0]') == 24 ]]
 "$node" --input-type=module <<'JS'
@@ -41,7 +43,17 @@ dest=$(mktemp -d "/opt/kmj-kristi/$rev.XXXXXXXX")
 git archive "$rev" | tar -x --no-same-owner -C "$dest"
 chgrp -R kmjkristiworker "$dest"
 chmod -R u=rwX,g=rX,o= "$dest"
-systemd-run --quiet --wait --pipe --collect --uid=kmjkristiworker -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes -p InaccessiblePaths="$state" --working-directory="$dest" --setenv=KRISTI_CODEBRIDGE_ROOT="$runtime" "$node" --test --test-reporter=dot
+isolated=(systemd-run --quiet --wait --pipe --collect --uid=kmjkristiworker -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes -p InaccessiblePaths="$state" --working-directory="$dest" --setenv=KRISTI_CODEBRIDGE_ROOT="$runtime" --setenv=HOME=/tmp -p RuntimeMaxSec=120 -p TimeoutStopSec=8)
+"${isolated[@]}" "$node" --test --test-reporter=dot
+"${isolated[@]}" /bin/bash "$dest/ops/rehearse.sh" "$node" "$dest" "$prior"
+if [[ $mode == --check ]]; then
+  test "$(prop "$unit" MainPID)" = "$pid"
+  test "$(prop "$agent" ActiveState)" = active
+  clean "$old"
+  printf 'KRISTI_CHECK=PASS REV=%s LIVE_CHANGE=NONE\n' "$rev" |
+    runuser -u kmjkristicb -- bash -c 'set -eu; cd "$1"; mkdir -p state; test ! -L state; cd state; tmp=$(mktemp); cat > "$tmp"; mv -T "$tmp" kristi-check.txt; cat kristi-check.txt' _ "$dev"
+  exit 0
+fi
 backup=$(mktemp -d /var/backups/kmj-kristi.XXXXXXXX)
 systemctl cat "$unit" > "$backup/previous.unit"
 asdev bundle create - --all > "$backup/development.bundle"
@@ -73,9 +85,17 @@ rollback(){
   set +e
   rm -f "$override"
   systemctl daemon-reload && systemctl restart "$unit" && health '' && echo PREVIOUS_WORKER_ACTIVE || echo WORKER_REVIEW_REQUIRED
-  if clean "$rev"; then asdev switch -c "kristi-recovery-${rev:0:12}" "$old" && echo DEV_RECOVERY_BRANCH_ACTIVE; fi
+  if clean "$rev"; then
+    if asdev branch -m "kristi-preserved-${rev:0:12}-$$" && asdev switch -c kristi-development "$old" && clean "$old"; then
+      echo DEV_ROLLBACK_PASS
+    else
+      echo DEV_REVIEW_REQUIRED
+    fi
+  elif ! clean "$old"; then echo DEV_REVIEW_REQUIRED; fi
   exit 1
 }
+test "$(prop "$unit" MainPID)" = "$pid"
+test ! -e "$override"
 trap rollback ERR INT TERM
 systemctl stop "$unit"
 cp -a "$state" "$backup/state"
