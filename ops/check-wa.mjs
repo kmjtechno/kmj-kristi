@@ -9,3 +9,10 @@ for(const key of [{remoteJid:'123@g.us',remoteJidAlt:jid},{remoteJid:'123@lid'},
 assert.equal(check({},'exec'),null)
 assert.equal(check({},'status',1),null)
 console.log('WA_FILTER_PASS')
+import {normalizeSender,askSender} from '../integrations/wa-console.mjs'
+for(const n of ['9999999999','91 99999-99999',' +91 (99999) 99999 '])assert.equal(normalizeSender(n),owner)
+for(const n of ['','+','abc','+919999999999@lid','+1234567890123456'])assert.equal(normalizeSender(n),null)
+const answers=['','abc','9999999998','NO','9999999999','YES']
+assert.equal(await askSender(async()=>answers.shift()),owner)
+assert.equal(await askSender(async()=>'Q'),null)
+console.log('WA_INPUT_PASS')
