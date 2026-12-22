@@ -49,3 +49,39 @@ for attempt in 1 2; do
   cmp "$base/run/agent.json" "$base/credentials/agent.json"
 done
 echo 'PRIVATE_RUNTIME_CONFIG=PASS'
+bash -n ops/develop.sh
+mkdir "$base/kristi.service.d"
+bash ops/develop.sh --render > "$base/kristi.service.d/dev.conf"
+systemd-analyze verify "$base/kristi.service"
+source <(sed -n '/^write_dev(){/,/^if \[\[/ { /^if /!p; }' ops/develop.sh)
+target=/srv/kmj-kristi-dev-test
+if write_dev 2>/dev/null; then exit 1; fi
+test ! -e "$base/development.json"
+node --input-type=module - "$base/grant.json" <<'JS'
+import fs from 'node:fs'
+const path=process.argv[2],g=JSON.parse(fs.readFileSync(path))
+g.permissions.push('write','execute')
+fs.writeFileSync(path,JSON.stringify(g))
+JS
+echo 'export const agentSchema={safeParse:cfg=>({success:cfg.projects.length===1&&cfg.projects[0].writable&&Object.keys(cfg.projects[0].gates).length===6})}' > "$base/src/config.js"
+write_dev
+write_dev
+test "$(stat -c %a "$base/development.json")" = 600
+node --input-type=module - "$base" <<'JS'
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+const load=n=>JSON.parse(fs.readFileSync(process.argv[2]+'/'+n+'.json')).projects[0]
+assert.equal(load('agent').writable,false)
+const p=load('development')
+assert.equal(p.root,'/srv/kmj-kristi-dev-test')
+for(const g of Object.values(p.gates)) {
+  assert.equal(g.args[0],'--check')
+  assert.equal(g.args.length,2)
+}
+JS
+git init -q "$base/test-source"
+git -C "$base/test-source" -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm test
+git clone -q --no-local --no-checkout "$base/test-source" "$base/dev"
+git -C "$base/dev" checkout -q -b kristi-development HEAD
+test "$(env -i PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 git -C "$base/dev" status --porcelain=v1 --branch --untracked-files=normal)" = '## kristi-development'
+echo 'DEV_GIT_AND_SCOPED_CONFIG=PASS'

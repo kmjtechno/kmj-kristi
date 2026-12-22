@@ -29,11 +29,12 @@ export function bridge(token, request=fetch) {
       if (notify) { await res.body?.cancel(); return }
       const session=res.headers.get('mcp-session-id')
       if (session) headers['Mcp-Session-Id']=session
-      let raw=''
+      let raw='',bytes=0
       const stream=res.headers.get('content-type')?.includes('text/event-stream')
       for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+        bytes+=Buffer.byteLength(chunk)
         raw+=chunk
-        if(raw.length>262144) throw Error('Oversize')
+        if(bytes>262144) throw Error('Oversize')
         if(stream && /\r?\n\r?\n/.test(raw) && raw.includes('data:')) {
           const blocks=raw.split(/\r?\n\r?\n/)
           raw=blocks.pop()
@@ -49,7 +50,7 @@ export function bridge(token, request=fetch) {
         return msg.result
       }
     }
-    const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.2.0'}})
+    const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'kmj-kristi',version:'0.3.0'}})
     if(!['2025-06-18','2025-11-25','2025-03-26'].includes(init.protocolVersion)) throw Error('Protocol')
     headers['MCP-Protocol-Version']=init.protocolVersion
     await rpc('notifications/initialized',{},true)

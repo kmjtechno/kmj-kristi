@@ -1,6 +1,6 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner agent runtime, v0.2. Node 24.24 tested. No package installation required.
+Private single-owner agent runtime, v0.3. Node 24.24 tested. No package installation required.
 This version handles status, fleet reads and specifically approved coding questions.
 It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
 
@@ -106,3 +106,28 @@ runtime directory on every start. systemd removes that directory on stop.
 For a rolled-back install, run the verified newer installer from the original
 unchanged /srv/kmj-kristi checkout. Keep HEAD at the recorded checkout revision.
 The installer checks that revision and refuses dirty trees or existing units.
+
+## v0.3 development upgrade
+
+The stdio status endpoint supports server/discover and per-request version metadata
+for 2026-07-28 alongside earlier initialize handshakes. The outbound CodeBridge
+client uses the legacy handshake for hosted gateway compatibility.
+The HTTP event stream limit counts all consumed notifications.
+
+On KMJ-elite, ops/develop.sh accepts the full pinned commit as its only argument.
+Use a clean temporary HTTPS clone as root. The original read-only checkout remains
+untouched. The new checkout belongs to the agent user so Git can inspect it even
+when the agent strips inherited Git configuration. No global trust exceptions.
+The existing grant must include read, write and execute. The agent can edit the
+new checkout and run six fixed syntax checks. No general command runner is added.
+Before the switch, tests run without network access or the live grant directory.
+The existing agent unit receives a dedicated systemd drop-in. A failed local restart
+triggers removal of that drop-in and restart of the prior configuration.
+Verify gateway presence, Git status and project commands after activation.
+
+Manual rollback as root removes only the new override. Preserve the development
+directory and its changes for review.
+
+```sh
+rm /etc/systemd/system/kmj-codebridge-kmj-kristi.service.d/40-kristi-development.conf && systemctl daemon-reload && systemctl restart kmj-codebridge-kmj-kristi.service
+```

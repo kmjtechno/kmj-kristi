@@ -17,13 +17,24 @@ const q=new Missions(join(dir,'missions.db'))
 const host={answer:codingAnswer,read:bridge(process.env.KRISTI_MCP_TOKEN)}
 const [cmd,key,...rest]=process.argv.slice(2)
 const print=x=>console.log(JSON.stringify(x??null))
+const modern='2026-07-28'
+const legacy=['2025-11-25','2025-06-18','2025-03-26']
+const serverInfo={name:'kmj-kristi',version:'0.3.0'}
 export function handle({id,method,params={}}) {
   if(id===undefined) return
   const reply={id,jsonrpc:'2.0'}
-  if(method==='initialize') return {...reply,result:{protocolVersion:'2025-06-18',
-    capabilities:{tools:{}},serverInfo:{name:'kmj-kristi',version:'0.2.0'}}}
+  const version=params?._meta?.['io.modelcontextprotocol/protocolVersion']
+  if(version!==undefined && version!==modern)
+    return {...reply,error:{code:-32022,message:'Unsupported protocol version',
+      data:{supported:[modern,...legacy],requested:version}}}
+  if(method==='server/discover') return {...reply,result:{
+    supportedVersions:[modern],capabilities:{tools:{}},ttlMs:0,cacheScope:'private',
+    _meta:{'io.modelcontextprotocol/serverInfo':serverInfo}}}
+  if(method==='initialize' && version===undefined) return {...reply,result:{
+    protocolVersion:legacy.includes(params.protocolVersion)?params.protocolVersion:legacy[0],
+    capabilities:{tools:{}},serverInfo}}
   if(method==='ping') return {...reply,result:{}}
-  if(method==='tools/list') return {...reply,result:{tools:[{name:'kristi_status',
+  if(method==='tools/list') return {...reply,result:{...(version?{ttlMs:0,cacheScope:'private'}:{}),tools:[{name:'kristi_status',
     description:'Latest 50 mission IDs, states and attempt counts',inputSchema:{type:'object',properties:{},additionalProperties:false}}]}}
   if(method==='tools/call' && params.name==='kristi_status')
     return {...reply,result:{content:[{type:'text',text:JSON.stringify(q.list())}]}}

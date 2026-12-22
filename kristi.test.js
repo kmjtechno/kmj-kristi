@@ -182,3 +182,35 @@ test('abrupt worker exit recovers reads and holds ambiguous AI requests',async t
   assert.equal(q.get('model').attempt,1)
   q.db.close()
 })
+test('MCP discovery, stateless status, legacy negotiation and version errors',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kristi-protocol-'))
+  t.after(()=>rmSync(dir,{recursive:true}))
+  const meta=v=>({_meta:{'io.modelcontextprotocol/protocolVersion':v}})
+  const req=[['server/discover'],['tools/list',meta('2026-07-28')],
+    ['tools/call',{...meta('2026-07-28'),name:'kristi_status'}],
+    ['tools/list',meta('2099-01-01')],['initialize',{protocolVersion:'2025-06-18'}],
+    ['initialize',{protocolVersion:'2025-11-25'}]]
+  const input=req.map(([method,params],id)=>JSON.stringify({id,method,params,jsonrpc:'2.0'})).join('\n')+'\n'
+  const result=execFileSync(process.execPath,['cli.js','mcp'],{input,encoding:'utf8',env:{...process.env,KRISTI_HOME:dir}})
+  const [discover,list,status,bad,old,recent]=result.trim().split('\n').map(x=>JSON.parse(x))
+  assert.deepEqual(discover.result.supportedVersions,['2026-07-28'])
+  assert.equal(discover.result.cacheScope,'private')
+  assert.deepEqual(list.result.tools.map(t=>t.name),['kristi_status'])
+  assert.equal(status.result.content[0].text,'[]')
+  assert.equal(bad.error.code,-32022)
+  assert.equal(bad.error.data.requested,"2099-01-01")
+  assert.equal(old.result.protocolVersion,'2025-06-18')
+  assert.equal(recent.result.protocolVersion,'2025-11-25')
+})
+test('MCP stream size cap includes consumed notifications',async()=>{
+  const read=bridge('test',async(_url,{body})=>{
+    const {id}=JSON.parse(body)
+    const stream=new ReadableStream({start(c){
+      for(let i=0;i<4;i++) c.enqueue(Buffer.from('data: '+JSON.stringify({notice:'x'.repeat(70000)})+'\n\n'))
+      c.enqueue(Buffer.from('data: '+JSON.stringify({jsonrpc:'2.0',id,result:{}})+'\n\n'))
+      c.close()
+    }})
+    return new Response(stream,{headers:{'Content-Type':'text/event-stream'}})
+  })
+  await assert.rejects(read('list_devices',{}),/Oversize/)
+})
