@@ -35,3 +35,21 @@ This emits an OpenClaw sender allowlist and disables group ingress. It does not 
 Only the reviewed helpers in NOTICES.md were ported. Full OpenClaw and Hermes clients, WhatsApp transport, provider secrets, local LLMs and paid fallbacks are excluded. Client-side model settings remain separate. Do not connect clients with unverified inference routes. The stdio tests launch Kristi with both generated profiles. They do not certify external client installation, mobile pairing or live inference.
 
 The existing upgrade script targets the previous fbc4ab release only. Do not rerun it on an already upgraded host.
+
+## Elite standalone status relay
+
+Use ops/install-status.sh with the full reviewed PR revision from a clean
+root-owned clone on KMJ-elite with worker cb02fd1383a0. This is a separate
+socket installation. Do not rerun the older worker upgrade for this step.
+The installer creates an unprivileged account kmjkristichannel and generates
+openclaw.json and hermes.json under /opt/kmj-kristi-status. Only use those
+fragments in dedicated owner-only profiles running as that account. Never
+give clients worker credentials or the SQLite directory. Sessions expire
+after five minutes. Clients must reconnect. No client package, model route,
+messaging transport or pairing is activated by this installation.
+
+A failed smoke check triggers cleanup of newly created resources. To revoke
+access after installation, disable and stop kmj-kristi-status.socket with
+systemctl disable --now, then stop remaining 'kmj-kristi-status@*.service'
+instances. Keep worker and CodeBridge units running. The receipt in
+state/kristi-status.txt records the installation check only.
