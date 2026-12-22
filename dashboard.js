@@ -30,6 +30,11 @@ export function dashboard(queue,current=()=>null) {
     }
     if(req.method!=='GET'){res.writeHead(405);res.end();return}
     const jobs=queue.list()
+    const until=queue.db?.prepare("SELECT until_ms FROM model_pause WHERE id=1").get()?.until_ms
+    const pause=Number.isSafeInteger(until) && until>Date.now() && until<=8640000000000000
+      ? '<p role="status" class="blocked">AI jobs paused until '+new Intl.DateTimeFormat('en-GB',{
+          timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'
+        }).format(until)+' IST. Local status checks remain available.</p>' : ''
     const sample=current()
     const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000?sample:null
     const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
@@ -52,7 +57,7 @@ export function dashboard(queue,current=()=>null) {
     section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}form{display:flex;gap:10px;flex-wrap:wrap}input{flex:1;min-width:170px;color:white;background:#171921;border:1px solid #595a62;padding:14px;border-radius:8px;font:inherit}
     #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}</style>
     <header>KMJ TECHNO / KRISTI<h1>Mission Control</h1></header>
-    <p>${remote}</p>
+    <p>${remote}</p>${pause}
     <form id="query"><input id="question" maxlength="200" autocomplete="off" aria-label="Ask Kristi" placeholder="काम बताओ · blockers · mission · job ID" required>
     <button id="ask" type="submit">Ask Kristi</button></form>
     <output id="reply" aria-live="polite">Read-only questions about your missions. No cloud transfer.</output>
