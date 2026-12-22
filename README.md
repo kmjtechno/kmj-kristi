@@ -87,3 +87,16 @@ read with `node cli.js skill daily demo-02`. To restore a previously approved
 version, use `node cli.js rollback daily VERSION`. Only trusted local operators
 with database access should use this CLI. A recipe reuses the validated input,
 never the remote response. Model requests and shell commands are excluded.
+
+## KMJ-elite pairing follow-up
+
+ops/activate.sh is specific to the previously approved KMJ-elite Kristi grant.
+Run as root from a verified private checkout, separate from the empty /srv/kmj-kristi target.
+The script validates the grant and uses a root-owned Node 24 stable release.
+It creates a dedicated non-login account and read-only CodeBridge service.
+It does not start the Kristi mission worker or the dashboard. Keep the referenced
+stable release installed until the service has been migrated to a tested successor.
+Use bash ops/check.sh to verify the unit and synthetic grant fixtures on Linux.
+An active unit still requires a live CodeBridge connection and project inspection.
+To stop it use systemctl disable --now kmj-codebridge-kmj-kristi.service.
+Failed start rolls back the unit. The checkout, account and protected configuration remain for diagnosis.
