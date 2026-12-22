@@ -19,8 +19,11 @@ record(){
   if [[ $w =~ ^[1-9][0-9]*$ && -f $marker && ! -L $marker ]] &&
     [[ $(head -c 16 "$marker") == "$w" ]] && systemctl is-active --quiet "$unit"; then wa=CONNECTED; fi
   if [[ $(systemctl is-enabled "$unit" 2>/dev/null || true) == enabled ]]; then boot=YES; fi
-  printf 'UTC_EPOCH=%s WA=%s BOOT=%s RELAY=%s DASHBOARD=%s MODEL=%s\n' "$(date +%s)" "$wa" "$boot" "$relay" "$dash" "$model" |
-    runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin bash -c 'set -eu; umask 077; cd /srv/kmj-kristi-dev-e0a116787479; test ! -L state; cd state; tmp=$(mktemp .live.XXXXXXXX); cat > "$tmp"; mv -T "$tmp" kristi-live.txt; cat kristi-live.txt'
+  local line
+  printf -v line 'UTC_EPOCH=%s WA=%s BOOT=%s RELAY=%s DASHBOARD=%s MODEL=%s\n' "$(date +%s)" "$wa" "$boot" "$relay" "$dash" "$model"
+  printf "%s" "$line"
+  printf "%s" "$line" |
+    runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin bash -c 'set -eu; umask 077; cd /srv/kmj-kristi-dev-e0a116787479; test ! -L state; cd state; tmp=$(mktemp .live.XXXXXXXX); cat > "$tmp"; mv -T "$tmp" kristi-live.txt; true'
 }
 trap record EXIT
 p=$(pid "$worker")
@@ -48,7 +51,7 @@ import {check} from "./ops/free-check.mjs"
 import {readFileSync} from "node:fs"
 import {setTimeout as pause} from "node:timers/promises"
 const key=readFileSync(0,"utf8").trim()
-let first=0
+let first=0,reason="NONE",prior="NONE"
 for(let attempt=1;attempt<=2;attempt++){
   let step="START",code=0,sent=false,wait=0
   const result=await check(key,async(url,opt)=>{
@@ -63,18 +66,32 @@ for(let attempt=1;attempt<=2;attempt++){
     if(code===429){
       const hint=r.headers.get("retry-after")
       if(/^[1-9]\d{0,8}$/.test(hint))wait=Number(hint)
-      await r.body?.cancel().catch(()=>{})
+      reason="UNCLASSIFIED"
+      try{
+        let size=0
+        const chunks=[]
+        for await(const chunk of r.body){
+          size+=chunk.length
+          if(size>8192)throw Error()
+          chunks.push(chunk)
+        }
+        const name=JSON.parse(Buffer.concat(chunks).toString()).error?.code
+        if(["rate_limited","model_rate_limited","all_routes_cooling_down","provider_daily_quota_exhausted","keyless_hourly_quota_exhausted","daily_cap_reached","credit_cap_reached"].includes(name))reason=name.toUpperCase()
+      }catch{}
+
     }
     return r
   })
   // The only prompt here is the fixed public readiness fixture. No private prompt replay.
-  if(attempt===1&&code===429&&wait>0&&wait<=600){
-    first=wait
-    console.error("MODEL_COOLDOWN_SECONDS="+wait)
-    await pause((wait+2)*1000)
+  if(attempt===1&&code===429&&wait>0&&wait<=600&&["RATE_LIMITED","MODEL_RATE_LIMITED","ALL_ROUTES_COOLING_DOWN"].includes(reason)){
+    prior=reason
+    reason="NONE"
+    first=Math.max(60,wait)
+    console.error("MODEL_COOLDOWN_SECONDS="+first)
+    await pause((first+2)*1000)
     continue
   }
-  console.log(result+"_"+step+"_"+code+" ATTEMPTS="+attempt+" WAIT_HINT="+first+" RETRY_AFTER="+wait)
+  console.log(result+"_"+step+"_"+code+" REASON="+reason+" PRIOR="+prior+" ATTEMPTS="+attempt+" WAIT_HINT="+first+" RETRY_AFTER="+wait)
   break
 }'
 import re,sys
@@ -83,5 +100,5 @@ with open(sys.argv[1],'rb') as f:
 if len(values)==1: sys.stdout.buffer.write(values[0][1])
 PY
 )
-[[ $out =~ ^[A-Z_]{3,80}_[0-9]{1,3}\ ATTEMPTS=[12]\ WAIT_HINT=[0-9]{1,3}\ RETRY_AFTER=[0-9]{1,9}$ ]]
+[[ $out =~ ^[A-Z_]{3,80}_[0-9]{1,3}\ REASON=[A-Z_]+\ PRIOR=[A-Z_]+\ ATTEMPTS=[12]\ WAIT_HINT=[0-9]{1,3}\ RETRY_AFTER=[0-9]{1,9}$ ]]
 model=$out
