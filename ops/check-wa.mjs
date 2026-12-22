@@ -16,3 +16,12 @@ const answers=['','abc','9999999998','NO','9999999999','YES']
 assert.equal(await askSender(async()=>answers.shift()),owner)
 assert.equal(await askSender(async()=>'Q'),null)
 console.log('WA_INPUT_PASS')
+import {selectVersion} from '../integrations/wa-console.mjs'
+const live=async()=>({isLatest:true,version:[2,3000,1111111111]})
+const fallback=async()=>new Response('const version = [2, 3000, 1222222222]')
+assert.equal((await selectVersion(live,async()=>{throw Error()})).source,'WEB')
+assert.equal((await selectVersion(async()=>({isLatest:false}),fallback)).source,'BAILEYS')
+assert.equal((await selectVersion(live,fallback,1111111111)).version[2],1222222222)
+await assert.rejects(selectVersion(live,fallback,1222222222))
+await assert.rejects(selectVersion(async()=>{throw Error()},async()=>new Response('not a version')))
+console.log('WA_VERSION_PASS')
