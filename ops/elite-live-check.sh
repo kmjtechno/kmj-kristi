@@ -1,0 +1,69 @@
+#!/bin/bash
+set +x
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[[ $EUID == 0 && $(hostname -s) == KMJ-elite ]]
+exec 8>/run/kmj-kristi-free-probe.lock
+flock -n 8
+unit=kmj-kristi-claw-1797942818.service
+worker=kmj-kristi-worker.service
+agent=kmj-codebridge-kmj-kristi.service
+pid(){ systemctl show -p MainPID --value "$1"; }
+model=RUNTIME_UNAVAILABLE
+dash=UNVERIFIED
+relay=UNVERIFIED
+record(){
+  local wa=NOT_CONFIRMED boot=NO w=0 marker=/run/kmj-kristi-wa/connected
+  w=$(pid "$unit" || echo 0)
+  if [[ $w =~ ^[1-9][0-9]*$ && -f $marker && ! -L $marker ]] &&
+    [[ $(head -c 16 "$marker") == "$w" ]] && systemctl is-active --quiet "$unit"; then wa=CONNECTED; fi
+  if [[ $(systemctl is-enabled "$unit" 2>/dev/null || true) == enabled ]]; then boot=YES; fi
+  printf 'UTC_EPOCH=%s WA=%s BOOT=%s RELAY=%s DASHBOARD=%s MODEL=%s\n' "$(date +%s)" "$wa" "$boot" "$relay" "$dash" "$model" |
+    runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin bash -c 'set -eu; umask 077; cd /srv/kmj-kristi-dev-e0a116787479; test ! -L state; cd state; tmp=$(mktemp .live.XXXXXXXX); cat > "$tmp"; mv -T "$tmp" kristi-live.txt; cat kristi-live.txt'
+}
+trap record EXIT
+p=$(pid "$worker")
+n=$(readlink -f "/proc/$p/exe")
+d=$(readlink -f "/proc/$p/cwd")
+[[ $n =~ ^/(opt|usr)/[a-zA-Z0-9._/-]+$ && $(stat -c %u "$n") == 0 && -z $(find "$n" -perm /022 -print) ]]
+if printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kristi_status","arguments":{"language":"hi"}}}' |
+  runuser -u kmjkristichannel -- env -i PATH=/usr/bin:/bin timeout 10 "$n" /opt/kmj-kristi-status/relay.mjs |
+  grep -F 'कामों में' >/dev/null; then relay=PASS; fi
+url=$(head -c 100 /var/lib/kmj-kristi-worker/dashboard.url || true)
+if [[ $url =~ ^http://127\.0\.0\.1:18743/[a-f0-9]{48}$ ]] &&
+  printf 'url = "%s"\n' "$url" | curl -qfsS --max-time 4 --noproxy '*' --config - | grep -F 'Mission Control' >/dev/null; then dash=PASS; fi
+unset url
+c=$(readlink -f "/proc/$(pid "$agent")/cwd")
+model=SOURCE_MISMATCH
+[[ $d == /opt/kmj-kristi/cb02fd1383a021a8db2da1cee1993705e6d19390.* && $c =~ ^/opt/kmj-codebridge-stable/releases/[A-Za-z0-9._-]+$ ]]
+cd "$d"
+[[ $(cat ops/free-check.mjs ops/models.mjs probe.js native.js adapters.js core.js | sha256sum | cut -d' ' -f1) == dafcda4751b3af33a1f2ff4b595a48591e65ae030708138204b86ab081c8baaf ]]
+model=CONFIG_UNAVAILABLE
+file=/etc/kmj-modelfabric/codebridge-native.env
+[[ -f $file && ! -L $file && $(stat -c %u:%a "$file") == 0:600 ]]
+model=CHECK_FAILED
+out=$(python3 -I - "$file" <<'PY' | runuser -u kmjkristiworker -- env -i PATH=/usr/bin:/bin KRISTI_CODEBRIDGE_ROOT="$c" timeout 180 "$n" --input-type=module -e '
+import {check} from "./ops/free-check.mjs"
+import {readFileSync} from "node:fs"
+let step="START",code=0,sent=false
+const result=await check(readFileSync(0,"utf8").trim(),async(url,opt)=>{
+  if(opt.headers["X-ModelFabric-Policy"]!=="strict-free-cloud"||opt.redirect!=="error"||sent)throw Error()
+  const api="https://kmjtechno.com/api/modelfabric/v1/"
+  if(url===api+"models"&&opt.method==="GET")step=opt.headers["X-ModelFabric-Request-Digest"]?"ADMISSION":"PLAN"
+  else if(url===api+"chat/completions"&&opt.method==="POST"&&step==="ADMISSION"){step="GENERATION";sent=true}
+  else throw Error()
+  code=0
+  const r=await fetch(url,opt)
+  code=r.status
+  return r
+})
+console.log(result+"_"+step+"_"+code)'
+import re,sys
+with open(sys.argv[1],'rb') as f:
+    values=re.findall(rb"""(?m)^[ \t]*(?:export[ \t]+)?CODEBRIDGE_KMJ_MODELFABRIC_TOKEN[ \t]*=[ \t]*(['"]?)(kmjmf_[A-Za-z0-9]{48})\1[ \t]*\r?$""",f.read())
+if len(values)==1: sys.stdout.buffer.write(values[0][1])
+PY
+)
+[[ $out =~ ^[A-Z_]{3,80}_[0-9]{1,3}$ ]]
+model=$out
