@@ -24,3 +24,18 @@ test('paid or mixed catalog stops before admission and completion',async()=>{
   assert.equal(result,'INVALID_PLAN')
   assert.equal(calls,1)
 })
+import {Missions} from './core.js'
+test('private dashboard displays only an active model pause',async t=>{
+  const q=new Missions(':memory:')
+  const {server,key}=dashboard(q)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{server.close();q.db.close()})
+  const base='http://127.0.0.1:'+server.address().port+'/'
+  const html=async()=> (await fetch(base+key)).text()
+  q.db.prepare('INSERT INTO model_pause VALUES(1,?)').run(Date.now()+60000)
+  assert.match(await html(),/AI jobs paused until .* IST/)
+  assert.equal((await fetch(base+'unknown')).status,404)
+  q.db.exec('UPDATE model_pause SET until_ms=0')
+  assert.doesNotMatch(await html(),/AI jobs paused/)
+})
