@@ -24,6 +24,23 @@ function counts(language){
   if(!(language==='hi'?/^\d+ कामों में \d+ पूरे हुए। \d+ पर ध्यान देना है।$/:/^\d+ jobs?, \d+ completed, \d+ need attention\.$/).test(s))throw Error()
   return s
 }
+export function normalizeSender(input){
+  if(typeof input!=='string'||input.length>48)return null
+  let n=input.trim().replace(/[ ()-]/g,'')
+  if(/^[6-9]\d{9}$/.test(n))n='+91'+n
+  else if(/^91[6-9]\d{9}$/.test(n))n='+'+n
+  return /^\+[1-9]\d{7,14}$/.test(n)?n:null
+}
+export async function askSender(ask){
+  while(true){
+    const raw=await ask('Sender mobile (10 digits for India or +countrycode, Q to quit): ')
+    if(raw.trim().toUpperCase()==='Q')return null
+    const n=normalizeSender(raw)
+    if(!n){console.log('Invalid or blank number. Please retry.');continue}
+    if((await ask('Authorize '+n.slice(0,3)+'…'+n.slice(-4)+'? Type YES to save: ')).trim().toUpperCase()==='YES')return n
+  }
+}
+let stage=60
 async function main(){
   process.umask(0o077)
   if(process.getuid()===0)throw Error()
@@ -36,29 +53,44 @@ async function main(){
   counts('hi');counts('en')
   if(process.argv[2]==='check'){console.log('WA_PREFLIGHT_PASS');return}
   if(process.argv[2]!=='link'||!process.stdin.isTTY||!process.stdout.isTTY)throw Error()
+  stage=61
   const dir=process.env.HOME+'/owner-wa-v1'
   mkdirSync(dir,{recursive:true,mode:0o700})
   const file=dir+'/owner'
   if(!existsSync(file)){
+    stage=62
     const rl=createInterface({input:process.stdin,output:process.stdout})
-    const value=await rl.question('Authorized sender number (+countrycode...): ')
-    rl.close()
-    if(!/^\+[1-9]\d{7,14}$/.test(value))throw Error()
+    let value
+    try{value=await askSender(prompt=>rl.question(prompt))}finally{rl.close()}
+    if(!value){console.log('Cancelled.');return}
+    stage=63
     writeFileSync(file,value,{flag:'wx',mode:0o600})
-  }
+  }else console.log('Using previously saved sender. No change to pairing.')
+  stage=64
   const owner=readFileSync(file,'utf8')
+  if(normalizeSender(owner)!==owner)throw Error()
   const quiet={level:'silent',child(){return this},trace(){},debug(){},info(){},warn(){},error(){},fatal(){}}
   const seen=new Set()
   for(let i=0;i<3;i++){
+    stage=65
     const {state,saveCreds}=await useMultiFileAuthState(dir+'/auth')
+    stage=66
+    console.log('Connecting to WhatsApp…')
     const socket=makeSocket({auth:state,logger:quiet,markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false})
     let saves=Promise.resolve()
     const restart=await new Promise((resolve,reject)=>{
-      socket.ev.on('creds.update',()=>{saves=saves.then(saveCreds);saves.catch(reject)})
+      socket.ev.on('creds.update',()=>{saves=saves.then(saveCreds);saves.catch(()=>{stage=67;reject()})})
       socket.ev.on('connection.update',u=>{
-        if(u.qr&&!state.creds.registered)qr.toString(u.qr,{type:'terminal',small:true}).then(console.log,reject)
+        if(u.qr&&!state.creds.registered)qr.toString(u.qr,{type:'terminal',small:true}).then(console.log,()=>{stage=68;reject()})
         if(u.connection==='open')console.log('LINKED. Send status or स्थिति from the authorized number. Replies appear only here. Ctrl+C to stop.')
-        if(u.connection==='close')resolve(u.lastDisconnect?.error?.output?.statusCode===DisconnectReason.restartRequired)
+        if(u.connection==='close'){
+          const code=u.lastDisconnect?.error?.output?.statusCode
+          const known=[401,403,405,408,411,428,440,500,503,515]
+          const idx=known.indexOf(code)
+          stage=idx<0?69:70+idx
+          console.error('WA_CLOSE='+ (idx<0?'OTHER':code))
+          resolve(code===DisconnectReason.restartRequired||[408,428,503].includes(code))
+        }
       })
       socket.ev.on('messages.upsert',({type,messages})=>{
         if(type!=='notify')return
@@ -73,7 +105,12 @@ async function main(){
     })
     await saves
     if(!restart)break
+    if(i<2)await new Promise(done=>setTimeout(done,1500*(i+1)))
   }
   throw Error()
 }
-if(import.meta.main)main().then(()=>process.exit(0),()=>{console.error('WhatsApp console unavailable. Pairing files retained.');process.exit(1)})
+if(import.meta.main)main().then(()=>process.exit(0),()=>{
+  const labels=['PREFLIGHT','DIRECTORY','INPUT','SAVE_OWNER','READ_OWNER','AUTH_STATE','SOCKET','SAVE_AUTH','QR']
+  console.error('WA_STAGE='+(labels[stage-60]??'DISCONNECT')+' RC='+stage+'. Existing files retained.')
+  process.exit(stage)
+})
