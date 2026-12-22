@@ -34,3 +34,18 @@ configure
 cmp "$base/good.json" "$base/grant.json"
 test "$(stat -c %a "$base/agent.json")" = 600
 echo 'CONFIG_FIXTURES_AND_UNIT=PASS'
+# Simulate the group-readable credential mount. Exercise the actual pre-start command.
+mkdir -m 0700 "$base/credentials" "$base/run"
+install -m 0440 "$base/agent.json" "$base/credentials/agent.json"
+grep -Fxq 'RuntimeDirectoryMode=0700' "$base/kristi.service"
+grep -Fxq 'RuntimeDirectoryPreserve=no' "$base/kristi.service"
+grep -Eq '^ExecStart=.* agent /run/kmj-kristi-agent/agent.json$' "$base/kristi.service"
+read -ra copy < <(sed -n 's/^ExecStartPre=//p' "$base/kristi.service")
+[[ ${copy[*]} == '/usr/bin/install -m 0600 -- %d/agent.json /run/kmj-kristi-agent/agent.json' ]]
+for attempt in 1 2; do
+  "${copy[@]:0:4}" "$base/credentials/agent.json" "$base/run/agent.json"
+  test "$(stat -c %a "$base/run/agent.json")" = 600
+  test "$(stat -c %a "$base/credentials/agent.json")" = 440
+  cmp "$base/run/agent.json" "$base/credentials/agent.json"
+done
+echo 'PRIVATE_RUNTIME_CONFIG=PASS'

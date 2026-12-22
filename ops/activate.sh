@@ -26,7 +26,12 @@ Environment=HOME=/var/lib/kmj-kristi-agent
 Environment=GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=$project
 WorkingDirectory=$runtime
 LoadCredential=agent.json:$base/agent.json
-ExecStart=$node $runtime/src/cli.js agent %d/agent.json
+# systemd can expose the credential with ACL mask bits rejected by the CLI.
+RuntimeDirectory=kmj-kristi-agent
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+ExecStartPre=/usr/bin/install -m 0600 -- %d/agent.json /run/kmj-kristi-agent/agent.json
+ExecStart=$node $runtime/src/cli.js agent /run/kmj-kristi-agent/agent.json
 Restart=on-failure
 RestartSec=10
 UMask=0077
@@ -120,7 +125,7 @@ render > "$tmp/$unit"
 systemd-analyze verify "$tmp/$unit"
 install -m644 "$tmp/$unit" "$service"
 rollback(){ systemctl disable --now "$unit" >/dev/null 2>&1 || true; rm -f "$service"; systemctl daemon-reload; }
-trap 'rollback; echo KRISTI_SERVICE_ROLLED_BACK >&2' ERR
+trap 'journalctl -u "$unit" -n 12 --no-pager -o cat 2>/dev/null | grep -Eo "Startup failed \[[A-Z0-9_]+\]|status=[0-9]+/[A-Z_]+" || true; rollback; echo KRISTI_SERVICE_ROLLED_BACK >&2' ERR
 systemctl daemon-reload
 systemctl enable --now "$unit"
 sleep 5

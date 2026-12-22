@@ -100,3 +100,9 @@ Use bash ops/check.sh to verify the unit and synthetic grant fixtures on Linux.
 An active unit still requires a live CodeBridge connection and project inspection.
 To stop it use systemctl disable --now kmj-codebridge-kmj-kristi.service.
 Failed start rolls back the unit. The checkout, account and protected configuration remain for diagnosis.
+
+The unit stages its systemd credential as a private 0600 file under a 0700
+runtime directory on every start. systemd removes that directory on stop.
+For a rolled-back install, run the verified newer installer from the original
+unchanged /srv/kmj-kristi checkout. Keep HEAD at the recorded checkout revision.
+The installer checks that revision and refuses dirty trees or existing units.
