@@ -63,3 +63,46 @@ test('native CodeBridge transport reports a generation 429 without disclosing re
       assert.equal(JSON.parse(q.get('native').result),'MODEL_RATE_LIMITED')
     }finally{q.db.close()}
   })
+
+test('success clears repeated 429 backoff and blocked prompts stay blocked',async t=>{
+  const q=new Missions(':memory:')
+  t.after(()=>q.db.close())
+  let limited=true
+  const answer=q.guardedAnswer(async(_,env,request)=>{
+    if(!(await request('mock',{})).ok)throw Error('limited')
+    return 'ok'
+  },async()=>new Response(null,{status:limited?429:200}))
+  for(const [i,seconds] of [120,240,480,960,1920,3600,3600,0,120].entries()){
+    limited=seconds!==0
+    q.db.exec('UPDATE model_pause SET until_ms=0')
+    q.add('ask example','task'+i)
+    const start=Date.now()
+    await q.step({answer})
+    const until=q.db.prepare('SELECT until_ms FROM model_pause').get().until_ms
+    if(limited)assert.ok(until>=start+seconds*1000 && until<=Date.now()+seconds*1000)
+    else assert.equal(q.get('task'+i).state,'done')
+    assert.equal(q.get('task0').attempt,1)
+    assert.equal(q.get('task0').state,'blocked')
+  }
+})
+
+test('one increase per job survives restart and respects a longer provider delay',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'kristi-backoff-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(const [i,expected] of [7200,240].entries()){
+    const q=new Missions(join(dir,'queue.db'))
+    try{
+      q.db.exec('UPDATE model_pause SET until_ms=0')
+      q.add('ask example','restart'+i)
+      const answer=q.guardedAnswer(async(_,env,request)=>{
+        await request('mock',{})
+        await request('mock',{})
+        throw Error('limited')
+      },async()=>new Response(null,{status:429,headers:{'Retry-After':i?'5':'7200'}}))
+      const start=Date.now()
+      await q.step({answer})
+      const until=q.db.prepare('SELECT until_ms FROM model_pause').get().until_ms
+      assert.ok(until>=start+expected*1000 && until<=Date.now()+expected*1000)
+    }finally{q.db.close()}
+  }
+})
