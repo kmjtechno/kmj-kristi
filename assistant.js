@@ -1,7 +1,7 @@
 // Read-only operating questions. No shell, network calls, model prompts or raw job results.
 export function answer(question, queue, remote=null){
   const s=String(question).normalize('NFKC').trim().toLowerCase().replace(/[?।!]+$/u,'').replace(/\s+/g,' ')
-  const hi=/[\u0900-\u097f]|\b(kaam|kam|batao|dikhao|kitne|kya|hua|hai|rukawat)\b/u.test(s)
+  const hi=/[\u0900-\u097f]|\b(kaam|kam|batao|dikhao|kitne|kya|hua|hai|rukawat|kamai|vyapar)\b/u.test(s)
   const say=(english,hindi)=>({lang:hi?'hi':'en',text:hi?hindi:english})
   const rows=queue.list()
   const blocked=rows.filter(j=>['blocked','failed'].includes(j.state))
@@ -22,6 +22,16 @@ export function answer(question, queue, remote=null){
       return say('Live CodeBridge data unavailable.','CodeBridge की ताज़ा जानकारी उपलब्ध नहीं है।')
     return say(remote.completed+' of '+remote.total+' tasks complete. '+remote.online+' of '+remote.devices+' devices online.',
       remote.total+' में से '+remote.completed+' काम पूरे। '+remote.devices+' में से '+remote.online+' डिवाइस ऑनलाइन।')
+  }
+  if(['business','revenue','licensing','licenses','orders','vyapar','kamai','व्यापार','कमाई','लाइसेंस'].includes(s)){
+    const okInt=v=>Number.isSafeInteger(v)&&v>=0
+    const b=remote?.business
+    if(!remote||!Number.isFinite(remote.at)||Math.abs(Date.now()-remote.at)>180000
+      ||!b||typeof b!=='object'||!['ADR-005/ADR-009','read-only'].includes(b.policy)
+      ||!okInt(b.activeLicenses)||!okInt(b.paidOrders)||!okInt(b.pendingOrders)||!okInt(b.revenueInr))
+      return say('Main Platform business, revenue, and licensing summary unavailable.','Main Platform का बिज़नेस, रेवेन्यू और लाइसेंसिंग सारांश उपलब्ध नहीं है।')
+    return say('Main Platform ('+b.policy+'): '+b.activeLicenses+' active licenses, '+b.paidOrders+' paid orders ('+b.pendingOrders+' pending), INR '+b.revenueInr+' revenue.',
+      'Main Platform ('+b.policy+'): '+b.activeLicenses+' सक्रिय लाइसेंस, '+b.paidOrders+' पेड ऑर्डर ('+b.pendingOrders+' पेंडिंग), कुल रेवेन्यू INR '+b.revenueInr+'।')
   }
   const id=String(question).trim().match(/^(?:job|काम) ([a-zA-Z0-9_.-]{1,100})$/iu)?.[1]
   if(id){

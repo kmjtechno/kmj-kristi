@@ -39,3 +39,24 @@ test('private dashboard displays only an active model pause',async t=>{
   q.db.exec('UPDATE model_pause SET until_ms=0')
   assert.doesNotMatch(await html(),/AI jobs paused/)
 })
+import {answer} from './assistant.js'
+test('dashboard and assistant enforce Main Platform read-only business/revenue/licensing policy',async t=>{
+  let at=Date.now()
+  let business={policy:'ADR-005/ADR-009',activeLicenses:12,paidOrders:8,pendingOrders:2,revenueInr:45000}
+  const q={list:()=>[],get:()=>null}
+  const snap=()=>({at,completed:5,total:9,online:9,devices:10,business})
+  const {server,key}=dashboard(q,snap)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const html=async()=> (await fetch('http://127.0.0.1:'+server.address().port+'/'+key)).text()
+  assert.match(await html(),/Main Platform \(ADR-005\/ADR-009\) · 12 active licenses · 8 paid orders \(2 pending\) · INR 45000/)
+  assert.match(answer('revenue',q,snap()).text,/12 active licenses, 8 paid orders \(2 pending\), INR 45000/)
+  assert.equal(answer('व्यापार',q,snap()).lang,'hi')
+  business={policy:'unapproved',activeLicenses:12,paidOrders:8,pendingOrders:2,revenueInr:45000}
+  assert.match(await html(),/Business, revenue & licensing summary unavailable/)
+  assert.match(answer('licensing',q,snap()).text,/unavailable/)
+  business={policy:'ADR-005/ADR-009',activeLicenses:12,paidOrders:8,pendingOrders:2,revenueInr:45000}
+  at-=181000
+  assert.match(await html(),/Business, revenue & licensing summary unavailable/)
+})

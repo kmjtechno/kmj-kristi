@@ -39,6 +39,10 @@ export function dashboard(queue,current=()=>null) {
     const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000?sample:null
     const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
     const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'}).format(stats.at)+' IST'}`:'CodeBridge · Live summary unavailable'
+    const b=stats?.business
+    const okBiz=b&&typeof b==='object'&&['ADR-005/ADR-009','read-only'].includes(b.policy)
+      &&[b.activeLicenses,b.paidOrders,b.pendingOrders,b.revenueInr].every(v=>Number.isSafeInteger(v)&&v>=0)
+    const biz=okBiz?`Main Platform (${b.policy}) · ${b.activeLicenses} active licenses · ${b.paidOrders} paid orders (${b.pendingOrders} pending) · INR ${b.revenueInr}`:'Main Platform · Business, revenue & licensing summary unavailable'
     const done=jobs.filter(j=>j.state==='done').length
     const blocked=jobs.filter(j=>['blocked','failed'].includes(j.state)).length
     const rows=jobs.map(({id,state,attempt})=>{
@@ -57,7 +61,7 @@ export function dashboard(queue,current=()=>null) {
     section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}form{display:flex;gap:10px;flex-wrap:wrap}input{flex:1;min-width:170px;color:white;background:#171921;border:1px solid #595a62;padding:14px;border-radius:8px;font:inherit}
     #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}</style>
     <header>KMJ TECHNO / KRISTI<h1>Mission Control</h1></header>
-    <p>${remote}</p>${pause}
+    <p>${remote}</p><p id="business">${biz}</p>${pause}
     <form id="query"><input id="question" maxlength="200" autocomplete="off" aria-label="Ask Kristi" placeholder="काम बताओ · blockers · mission · job ID" required>
     <button id="ask" type="submit">Ask Kristi</button></form>
     <output id="reply" aria-live="polite">Read-only questions about your missions. No cloud transfer.</output>
