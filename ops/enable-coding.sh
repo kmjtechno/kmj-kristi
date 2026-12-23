@@ -21,6 +21,10 @@ old=$(pid "$agent")
 wa=$(pid kmj-kristi-claw-1797942818.service)
 worker=$(pid kmj-kristi-worker.service)
 stage=PRECHECK
+# Enabling the single private recipe requires the owner's explicit selection.
+[[ ${1:-} == --enable-owner-answers && $# == 1 ]] || exit 2
+cd "$(dirname "$0")/.."
+[[ $(pwd -P) == "$(readlink -f "/proc/$worker/cwd")" ]]
 changed=0
 created=0
 placed=0
@@ -59,6 +63,25 @@ verify(){
   [[ $(gitcheck show HEAD:assistant.js | sha256sum |cut -d' ' -f1) == a18d5910a70d486ea7ed48039c9b3b0a3140658f2678f00fd1863adfffdcca97 ]]
 }
 verify
+# Re-check only this project's original queued task, without printing journal contents.
+check_task(){
+  runuser -u kmjkristicb -- env -i PATH=/usr/bin:/bin HOME=/nonexistent "$node" --input-type=module - <<'JS'
+import fs from 'node:fs'
+import {createHash} from 'node:crypto'
+const f='/var/lib/kmj-kristi-agent/autopilot/state.json'
+const st=fs.lstatSync(f)
+if(!st.isFile()||st.size>8388608)process.exit(1)
+const pending=JSON.parse(fs.readFileSync(f,'utf8')).tasks.filter(x=>x.project==='kmj-kristi' && ['queued','waiting','running'].includes(x.state))
+const t=pending[0]
+if(pending.length!==1||t.id!=='a262a188-b5b8-423f-ab11-fcea684aaf98'||t.state!=='queued'||t.attempts!==0||
+  t.key!=='auto-code:owner_answers:cb02fd1383a021a8db2da1cee1993705e6d19390')process.exit(1)
+const {project,key,objective,priority,dependsOn}=t
+const fp=createHash('sha256').update(JSON.stringify({project,key,objective,priority,dependsOn})).digest('hex')
+if(fp!==t.fingerprint||fp!=='22acdd5bcf284984c376d32c2e45542186ccccbe651d8ceee79db7b5eaffb58b')process.exit(1)
+JS
+}
+stage=ORIGINAL_JOB_REQUIRED
+check_task
 stage=PROFILE_MISMATCH
 python3 -I - "$base" "$dev" "$node" "$head" >"$scratch/candidate" <<'PY'
 import sys,json,pathlib
@@ -96,10 +119,13 @@ lines=[l.strip() for l in open(sys.argv[1]) if l.strip() and not l.lstrip().star
 if len(lines)!=1 or not re.fullmatch(r"""CODEBRIDGE_KMJ_MODELFABRIC_TOKEN=(['"]?)kmjmf_[A-Za-z0-9]{48}\1""",lines[0]):raise SystemExit(1)
 PY
 stage=MODEL_NOT_VERIFIED
-echo '53f69437e40db5f4b28efa500a6aa8c8c0845d1e906a20d9ed80ba06a92e0a6b  ops/elite-live-check.sh' | sha256sum -c -
+echo '0c3b3527199876974d66d0db82fe3c8761c4035258261835bb6eb7147f9deafa  ops/elite-live-check.sh' | sha256sum -c -
 bash ops/elite-live-check.sh | tee "$scratch/probe"
 grep -Eq '^UTC_EPOCH=[0-9]+ WA=CONNECTED BOOT=YES RELAY=PASS DASHBOARD=PASS MODEL=ANSWER_VERIFIED_GENERATION_200 ' "$scratch/probe"
 stage=CHANGED
+check_task
+[[ $(basename "$(readlink -f /home/kmjprod/current)") == platform-50b75676bb2a ]]
+[[ $(pid kmj-kristi-worker.service) == "$worker" && $(pid kmj-kristi-claw-1797942818.service) == "$wa" ]]
 verify
 [[ $(pid "$agent") == "$old" && $(readlink -f "/proc/$old/cwd") == "$runtime" ]]
 install -m 0600 "$scratch/candidate" "$target"
