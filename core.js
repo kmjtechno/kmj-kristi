@@ -41,6 +41,7 @@ export class Missions {
         INSERT INTO events(id,state) VALUES(new.id,new.state); END;
       CREATE TRIGGER IF NOT EXISTS moved AFTER UPDATE OF state ON jobs BEGIN
         INSERT INTO events(id,state) VALUES(new.id,new.state); END;
+      CREATE TABLE IF NOT EXISTS model_backoff(id INTEGER PRIMARY KEY CHECK(id=1),seconds INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS model_pause(id INTEGER PRIMARY KEY CHECK(id=1),until_ms INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS memory(k TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
@@ -64,21 +65,28 @@ export class Missions {
   }
   // Observe the native transport without reading credentials, prompts or response bodies.
   guardedAnswer(answer,request=fetch) {
+    const increase=this.db.prepare(`INSERT INTO model_backoff VALUES(1,120)
+      ON CONFLICT(id) DO UPDATE SET seconds=min(3600,seconds*2) RETURNING seconds`)
     const pause=this.db.prepare("INSERT INTO model_pause VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until_ms=max(until_ms,excluded.until_ms)")
     return async question=>{
       let limited=false
       try {
-        return await answer(question,undefined,async(url,options)=>{
+        const result=await answer(question,undefined,async(url,options)=>{
           const response=await request(url,options)
           if(response.status===429){
+            const first=!limited
             limited=true
             const now=Date.now()
             const retry=response.headers.get('retry-after')?.trim()??''
             const deadline=/^[0-9]+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry)
-            pause.run(Math.max(now+120000,Number.isSafeInteger(deadline)?deadline:0))
+            // Count one failure per job. The cap applies only to our own delay.
+            const seconds=first?increase.get().seconds:120
+            pause.run(Math.max(now+seconds*1000,Number.isSafeInteger(deadline)?deadline:0))
           }
           return response
         })
+        if(result!=null)this.db.exec('DELETE FROM model_backoff')
+        return result
       } catch(error) {
         if(limited)throw Object.assign(Error('Rate limited'),{modelLimited:true})
         throw error
