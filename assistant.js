@@ -15,7 +15,10 @@ export function answer(question, queue, remote=null){
     return names?say('Review '+names,'इन कामों को जाँचें। '+names):say('No blocked jobs in the latest 50.','पिछले 50 कामों में कोई बाधा दर्ज नहीं है।')
   }
   if(['fleet','devices','pc dikhao','मिशन','mission','मिशन बताओ','mission batao'].includes(s)){
-    if(!remote||!Number.isFinite(remote.at)||Math.abs(Date.now()-remote.at)>180000)
+    const okInt=v=>Number.isSafeInteger(v)&&v>=0
+    if(!remote||!Number.isFinite(remote.at)||Math.abs(Date.now()-remote.at)>180000
+      ||!okInt(remote.completed)||!okInt(remote.total)||!okInt(remote.online)||!okInt(remote.devices)
+      ||remote.completed>remote.total||remote.online>remote.devices)
       return say('Live CodeBridge data unavailable.','CodeBridge की ताज़ा जानकारी उपलब्ध नहीं है।')
     return say(remote.completed+' of '+remote.total+' tasks complete. '+remote.online+' of '+remote.devices+' devices online.',
       remote.total+' में से '+remote.completed+' काम पूरे। '+remote.devices+' में से '+remote.online+' डिवाइस ऑनलाइन।')
