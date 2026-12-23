@@ -91,7 +91,7 @@ chmod -R u=rwX,g=rX,o= "$dest"
 isolated=(systemd-run --quiet --wait --pipe --collect --uid=kmjkristiworker -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes -p InaccessiblePaths="$state" --working-directory="$dest" --setenv=KRISTI_CODEBRIDGE_ROOT="$runtime" --setenv=HOME=/tmp -p RuntimeMaxSec=120 -p TimeoutStopSec=8)
 qa=$(mktemp)
 if ! "${isolated[@]}" "$node" --test --test-reporter=tap > "$qa" ||
-   ! grep -Fxq '# skipped 0' "$qa" || ! grep -Fxq '# pass 57' "$qa"; then
+   ! grep -Fxq '# skipped 0' "$qa" || ! grep -Fxq '# pass 58' "$qa"; then
   grep -E '^not ok|^# (fail|pass|skipped)' "$qa" || true
   exit 1
 fi
@@ -100,7 +100,7 @@ qa=
 for fixture in check-cooldown check-reply check-wa; do
   "${isolated[@]}" "$node" "$dest/ops/$fixture.mjs"
 done
-echo KRISTI_OFFLINE_TESTS=57_PASS
+echo KRISTI_OFFLINE_TESTS=58_PASS
 phase=REHEARSAL
 "${isolated[@]}" /bin/bash "$dest/ops/rehearse.sh" "$node" "$dest" "$prior"
 if [[ $mode == --check ]]; then
