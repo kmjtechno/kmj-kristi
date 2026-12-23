@@ -151,3 +151,39 @@ test('a prior dispatch or unknown request prevents automatic requeue',async t=>{
     assert.equal(q.get('original').state,'blocked')
   }
 })
+
+test('after an admission throttle only one successful POST is made for the original job',
+  {skip:!process.env.KRISTI_CODEBRIDGE_ROOT},async()=>{
+    const env={KRISTI_CODEBRIDGE_ROOT:process.env.KRISTI_CODEBRIDGE_ROOT,
+      KRISTI_APPROVED_CODING_SHA256:digest('hello'),CODEBRIDGE_KMJ_MODELFABRIC_TOKEN:'kmjmf_'+'a'.repeat(48)}
+    let count=0
+    const transport=async(url,opts)=>{
+      count++
+      if(count===1)return new Response(null,{status:429,headers:{'Retry-After':'60'}})
+      const policy='strict-free-cloud'
+      if(opts.method==='GET')return Response.json({object:'list',modelfabric:{policy,scope:'private-source-coding',
+        native_admission:{source:'kmj_native_provider_admission',route_model:'modelfabric-auto',
+          route_kind:'verified-free-cloud',account_no_charge_verified:true,exact_route_binding_verified:true,
+          no_paid_fallback:true,private_source_approved:true,input_price_usd_per_token:0,output_price_usd_per_token:0,
+          request_digest:opts.headers['X-ModelFabric-Request-Digest'],ticket:'b'.repeat(64),requests_remaining:1,
+          issued_at_ms:Date.now(),expires_at_ms:Date.now()+15000}}})
+      assert.equal(opts.headers['X-ModelFabric-Admission-Ticket'],'b'.repeat(64))
+      return Response.json({object:'chat.completion',modelfabric:{policy},choices:[
+        {finish_reason:'stop',message:{role:'assistant',content:'answer'}}]})
+    }
+    const q=new Missions(':memory:')
+    try{
+      q.add('ask hello','original')
+      const answer=q.guardedAnswer((question,_,request)=>codingAnswer(question,env,request),transport)
+      await q.drain({answer})
+      assert.equal(q.get('original').state,'queued')
+      assert.equal(count,1)
+      q.db.exec('UPDATE model_pause SET until_ms=0; UPDATE jobs SET due=0')
+      await q.drain({answer})
+      assert.equal(count,3)
+      assert.equal(q.get('original').state,'done')
+      assert.equal(q.get('original').attempt,2)
+      assert.equal(q.list().length,1)
+      assert.equal(q.db.prepare('SELECT count(*) AS n FROM model_backoff').get().n,0)
+    }finally{q.db.close()}
+  })
