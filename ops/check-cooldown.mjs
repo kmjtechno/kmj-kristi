@@ -2,15 +2,20 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 const code=readFileSync(new URL('./elite-live-check.sh',import.meta.url),'utf8').split("--input-type=module -e '")[1].split("'\nimport re")[0]
-function run(status,hint){
-  const fake=`let calls=0;globalThis.fetch=async()=>{calls++;if(calls>2)process.exit(20);return new Response(null,{status:${status},headers:{"Retry-After":${JSON.stringify(hint)}}})};`
-  const r=spawnSync(process.execPath,['--input-type=module','-e',fake+code.replace('await pause((wait+2)*1000)','if(wait!==17)process.exit(21)')+';console.log(calls)'],{input:'kmjmf_'+'x'.repeat(48),encoding:'utf8',timeout:4000})
+function run(status,hint,reason="rate_limited"){
+  const fake=`let calls=0;globalThis.fetch=async()=>{calls++;if(calls>2)process.exit(20);return Response.json({error:{code:${JSON.stringify(reason)}}},{status:${status},headers:{"Retry-After":${JSON.stringify(hint)}}})};`
+  const r=spawnSync(process.execPath,['--input-type=module','-e',fake+code.replace('await pause((first+2)*1000)','if(first!==60)process.exit(21)')+';console.log(calls)'],{input:'kmjmf_'+'x'.repeat(48),encoding:'utf8',timeout:4000})
   assert.equal(r.status,0,r.stderr)
   return r.stdout.trim()
 }
-assert.match(run(429,'17'),/ATTEMPTS=2 WAIT_HINT=17 RETRY_AFTER=17\n2$/)
+assert.match(run(429,'17'),/ATTEMPTS=2 WAIT_HINT=60 RETRY_AFTER=17\n2$/)
 for(const hint of ['0','601','-7','unknown',''])assert.match(run(429,hint),/ATTEMPTS=1 .*\n1$/)
-assert.match(run(403,'17'),/SCOPE_OR_ACCESS_DENIED_PLAN_403 ATTEMPTS=1 .*\n1$/)
+assert.match(run(403,'17'),/SCOPE_OR_ACCESS_DENIED_PLAN_403 REASON=NONE PRIOR=NONE ATTEMPTS=1 .*\n1$/)
+for(const reason of ['daily_cap_reached','credit_cap_reached','provider_daily_quota_exhausted','sensitive_unrecognized']){
+  const out=run(429,'5',reason)
+  assert.match(out,/ATTEMPTS=1 .*\n1$/)
+  assert.doesNotMatch(out,/sensitive/i)
+}
 console.log('FREE_COOLDOWN_PASS')
 if(process.env.KRISTI_CODEBRIDGE_ROOT){
   const fake=`
@@ -32,12 +37,12 @@ globalThis.fetch=async(url,opt)=>{
   }
   posts++
   if(opt.headers["X-ModelFabric-Admission-Ticket"]!==String(posts).repeat(64))process.exit(22)
-  if(posts===1)return new Response(null,{status:429,headers:{"Retry-After":"17"}})
+  if(posts===1)return Response.json({error:{code:"rate_limited"}},{status:429,headers:{"Retry-After":"17"}})
   return Response.json({object:"chat.completion",modelfabric:{policy},choices:[{finish_reason:"stop",message:{role:"assistant",content:"KRISTI_READY"}}]})
 }
 `
-  const r=spawnSync(process.execPath,['--input-type=module','-e',fake+code.replace('await pause((wait+2)*1000)','if(wait!==17)process.exit(21)')+';console.log(plans,tickets,posts)'],{input:'kmjmf_'+'x'.repeat(48),encoding:'utf8',timeout:5000})
+  const r=spawnSync(process.execPath,['--input-type=module','-e',fake+code.replace('await pause((first+2)*1000)','if(first!==60)process.exit(21)')+';console.log(plans,tickets,posts)'],{input:'kmjmf_'+'x'.repeat(48),encoding:'utf8',timeout:5000})
   assert.equal(r.status,0,r.stderr)
-  assert.match(r.stdout,/ANSWER_VERIFIED_GENERATION_200 ATTEMPTS=2 WAIT_HINT=17 RETRY_AFTER=0\n2 2 2/)
+  assert.match(r.stdout,/ANSWER_VERIFIED_GENERATION_200 REASON=NONE PRIOR=RATE_LIMITED ATTEMPTS=2 WAIT_HINT=60 RETRY_AFTER=0\n2 2 2/)
   console.log('FRESH_TICKET_RETRY_PASS')
 }
