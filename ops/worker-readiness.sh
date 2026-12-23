@@ -72,21 +72,23 @@ if(!preg_match('/^[a-f0-9]{64}$/D',$hash))exit('TOKEN_FORMAT');
 $t=AiModelToken::where('token_hash',$hash)->first();
 if(!$t||!$t->isUsable()||!$t->private_source)exit('TOKEN_SCOPE');
 $id=$t->organization_id;
-$routes=app(ModelFabricRouter::class)->plan($id,'code',true,true)['routes'];
+$routes=app(ModelFabricRouter::class)->plan($id,'code',true,true,false)['routes'];
 $gateway=app(ModelFabricGateway::class);
 $manager=app(ProviderManager::class);
 $admission=app(NativeOpenRouterAdmission::class);
-$stats=['routes'=>count($routes),'native'=>0,'cooling'=>0,'capped'=>0,'unverified'=>0,'near'=>0,'ready'=>0,'wait'=>0];
+$stats=['routes'=>count($routes),'native'=>0,'cooling'=>0,'capped'=>0,'unverified'=>0,'near'=>0,'ready'=>0,'wait'=>0,'recent'=>0,'maxleft'=>0];
 foreach(array_slice($routes,0,8) as $route){
  $p=AiProvider::where('organization_id',$id)->whereKey($route['provider_id'])->first();
  if(!$p||!$p->enabled||$p->preset!=='openrouter'||$route['cost_class']!=='free')continue;
  $stats['native']++;
  $m=$route['model'];
+ if(Illuminate\Support\Facades\Cache::has(App\Services\AiProviders\OpenRouterThrottle::key($p->id,$m)))$stats['recent']++;
  $until=ModelFabricGateway::coolingUntil($p->id);
  if($until!==null){$stats['cooling']++;$stats['wait']=max(0,$until-time());continue;}
  if(!$gateway->nativePreflightAllowed($p,$m)){$stats['capped']++;continue;}
  $q=$admission->verifiedQuota($p->base_url,$p->api_key,$manager->approvedHosts(),$m);
  if(!$q){$stats['unverified']++;continue;}
+ $stats['maxleft']=max($stats['maxleft'],(int)$q['remaining']);
  if(NativeOpenRouterAdmission::quotaPressure($q)!=='normal'||$gateway->nativeQuotaNear($p,$m)){$stats['near']++;continue;}
  $stats['ready']++;
 }
@@ -103,4 +105,4 @@ with open(sys.argv[1],'rb') as f:
 if len(values)==1: print(hashlib.sha256(values[0][1]).hexdigest())
 PY
 )
-if [[ $out =~ ^CHECKED(\ [a-z]+=[0-9]+){8}$ || $out =~ ^(TOKEN_SCOPE|TOKEN_FORMAT|APP_CHECK_FAILED)$ ]]; then quota=$out; fi
+if [[ $out =~ ^CHECKED(\ [a-z]+=[0-9]+){10}$ || $out =~ ^(TOKEN_SCOPE|TOKEN_FORMAT|APP_CHECK_FAILED)$ ]]; then quota=$out; fi
