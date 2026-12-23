@@ -75,8 +75,11 @@ for(let attempt=1;attempt<=2;attempt++){
           if(size>8192)throw Error()
           chunks.push(chunk)
         }
-        const name=JSON.parse(Buffer.concat(chunks).toString()).error?.code
+        const err=JSON.parse(Buffer.concat(chunks).toString()).error
+        const name=err?.code
         if(["rate_limited","model_rate_limited","all_routes_cooling_down","provider_daily_quota_exhausted","keyless_hourly_quota_exhausted","daily_cap_reached","credit_cap_reached"].includes(name))reason=name.toUpperCase()
+        if(name==="rate_limited"&&err.message==="Token rate limit reached.")reason="TOKEN_RATE_LIMITED"
+        if(name==="rate_limited"&&err.message==="No verified-zero route could answer this request.")reason="GATEWAY_RATE_LIMITED"
       }catch{}
 
     }
