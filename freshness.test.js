@@ -39,3 +39,31 @@ test('private dashboard displays only an active model pause',async t=>{
   q.db.exec('UPDATE model_pause SET until_ms=0')
   assert.doesNotMatch(await html(),/AI jobs paused/)
 })
+
+test('owner links are fixed, omit the dashboard key and suppress referrers',async t=>{
+  const {server,key}=dashboard({list:()=>[]})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/'+key)
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer')
+  const html=await response.text()
+  assert.ok(!html.includes(key))
+  const links=[...html.matchAll(/<a target="_blank" rel="noopener noreferrer" href="([^"]+)"/g)]
+  assert.deepEqual(links.map(m=>m[1]),['super-admin','operator/payments','operator/kslp'].map(p=>'https://kmjtechno.com/'+p))
+})
+test('dashboard rejects malformed aggregate counts and retains valid zeroes',async t=>{
+  let sample
+  const {server,key}=dashboard({list:()=>[]},()=>sample)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const html=async()=> (await fetch('http://127.0.0.1:'+server.address().port+'/'+key)).text()
+  const base={at:Date.now(),completed:0,total:0,online:0,devices:0}
+  for(const bad of [{completed:1},{total:-1},{online:1},{devices:0.5},{online:null},{devices:2**53},{total:'2'}]){
+    sample={...base,...bad}
+    assert.match(await html(),/Live summary unavailable/)
+  }
+  sample=base
+  assert.match(await html(),/0\/0 tasks complete · 0\/0 devices online/)
+})
