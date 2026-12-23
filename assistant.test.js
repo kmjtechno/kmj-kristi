@@ -32,3 +32,24 @@ test('stale fleet counts are never presented as current',()=>{
   assert.match(answer('mission',q,{...info,at:Date.now()}).text,/4 of 9/)
   q.db.close()
 })
+
+test('mission responses validate fleet and task counts in Hindi and English',()=>{
+  const queue={list:()=>[]}
+  const base={at:Date.now(),completed:0,total:0,devices:0,online:0}
+  for(const [question,lang] of [['mission','en'],['मिशन','hi']]){
+    const unavailable=answer(question,queue,null).text
+    const verify=(sample,valid)=>{
+      const result=answer(question,queue,sample)
+      assert.equal(result.lang,lang)
+      assert.equal(result.text!==unavailable,valid)
+    }
+    verify(base,true)
+    verify({...base,total:5,completed:3,devices:7,online:7},true)
+    verify({...base,at:0},false)
+    verify({...base,completed:1},false)
+    verify({...base,online:1},false)
+    for(const key of ['total','completed','online','devices']){
+      for(const value of [-1,0.1,'2',null,undefined,2**53,NaN,Infinity])verify({...base,[key]:value},false)
+    }
+  }
+})
