@@ -96,7 +96,7 @@ lines=[l.strip() for l in open(sys.argv[1]) if l.strip() and not l.lstrip().star
 if len(lines)!=1 or not re.fullmatch(r"""CODEBRIDGE_KMJ_MODELFABRIC_TOKEN=(['"]?)kmjmf_[A-Za-z0-9]{48}\1""",lines[0]):raise SystemExit(1)
 PY
 stage=MODEL_NOT_VERIFIED
-echo 'c19992ca3dc5d95d8f778c6339324699f1b4fd23e81c4a2416ff4cd68c53bf75  ops/elite-live-check.sh' | sha256sum -c -
+echo '53f69437e40db5f4b28efa500a6aa8c8c0845d1e906a20d9ed80ba06a92e0a6b  ops/elite-live-check.sh' | sha256sum -c -
 bash ops/elite-live-check.sh | tee "$scratch/probe"
 grep -Eq '^UTC_EPOCH=[0-9]+ WA=CONNECTED BOOT=YES RELAY=PASS DASHBOARD=PASS MODEL=ANSWER_VERIFIED_GENERATION_200 ' "$scratch/probe"
 stage=CHANGED
