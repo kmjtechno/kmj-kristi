@@ -106,3 +106,48 @@ test('one increase per job survives restart and respects a longer provider delay
     }finally{q.db.close()}
   }
 })
+
+test('strict native admission 429 keeps the same job through restart, bounded to three GETs',
+  {skip:!process.env.KRISTI_CODEBRIDGE_ROOT},async t=>{
+    const dir=mkdtempSync(join(tmpdir(),'kristi-admission-'))
+    t.after(()=>rmSync(dir,{recursive:true,force:true}))
+    const env={KRISTI_CODEBRIDGE_ROOT:process.env.KRISTI_CODEBRIDGE_ROOT,
+      KRISTI_APPROVED_CODING_SHA256:digest('hello'),CODEBRIDGE_KMJ_MODELFABRIC_TOKEN:'kmjmf_'+'a'.repeat(48)}
+    const calls=[]
+    for(let i=1;i<=3;i++){
+      const q=new Missions(join(dir,'queue.db'))
+      try{
+        if(i===1){q.add('ask hello','original');q.add('status','health')}
+        else q.db.exec('UPDATE model_pause SET until_ms=0; UPDATE jobs SET due=0')
+        const answer=q.guardedAnswer((question,_,request)=>codingAnswer(question,env,request),async(url,opt)=>{
+          calls.push(opt.method)
+          return new Response(null,{status:429,headers:{'Retry-After':'7200'}})
+        })
+        const start=Date.now()
+        await q.drain({answer})
+        assert.equal(q.get('health').state,'done')
+        assert.equal(q.get('original').attempt,i)
+        assert.equal(q.get('original').state,i===3?'blocked':'queued')
+        assert.equal(q.list().length,2)
+        assert.equal(q.claim(),undefined)
+        assert.ok(q.db.prepare('SELECT until_ms FROM model_pause').get().until_ms>=start+7200000)
+        assert.deepEqual(calls,Array(i).fill('GET'))
+      }finally{q.db.close()}
+    }
+  })
+
+test('a prior dispatch or unknown request prevents automatic requeue',async t=>{
+  for(const method of ['POST','GET']){
+    const q=new Missions(':memory:')
+    t.after(()=>q.db.close())
+    q.add('ask hello','original')
+    const answer=q.guardedAnswer(async(_,env,request)=>{
+      await request('https://kmjtechno.com/api/modelfabric/v1/chat/completions',{method})
+      await request('https://kmjtechno.com/api/modelfabric/v1/models',{method:'GET',redirect:'error',
+        headers:{'X-ModelFabric-Policy':'strict-free-cloud','X-ModelFabric-Request-Digest':'a'.repeat(64)}})
+      throw Error('limited')
+    },async()=>new Response(null,{status:429}))
+    await q.drain({answer})
+    assert.equal(q.get('original').state,'blocked')
+  }
+})
