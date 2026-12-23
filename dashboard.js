@@ -36,9 +36,11 @@ export function dashboard(queue,current=()=>null) {
           timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'
         }).format(until)+' IST. Local status checks remain available.</p>' : ''
     const sample=current()
-    const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000?sample:null
-    const count=x=>Number.isSafeInteger(x)&&x>=0?x:0
-    const remote=stats?`CodeBridge · ${count(stats.completed)}/${count(stats.total)} tasks complete · ${count(stats.online)}/${count(stats.devices)} devices online · ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'}).format(stats.at)+' IST'}`:'CodeBridge · Live summary unavailable'
+    const validCount=x=>Number.isSafeInteger(x)&&x>=0
+    const stats=Number.isFinite(sample?.at) && Math.abs(Date.now()-sample.at)<=180000 &&
+      [sample.completed,sample.total,sample.online,sample.devices].every(validCount) &&
+      sample.completed<=sample.total && sample.online<=sample.devices ? sample : null
+    const remote=stats?`CodeBridge · ${stats.completed}/${stats.total} tasks complete · ${stats.online}/${stats.devices} devices online · ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'medium'}).format(stats.at)+' IST'}`:'CodeBridge · Live summary unavailable'
     const done=jobs.filter(j=>j.state==='done').length
     const blocked=jobs.filter(j=>['blocked','failed'].includes(j.state)).length
     const rows=jobs.map(({id,state,attempt})=>{
@@ -55,7 +57,7 @@ export function dashboard(queue,current=()=>null) {
     td,th{padding:14px 8px;border-bottom:1px solid #30323b;overflow-wrap:anywhere}
     .done{color:#74deb3}.blocked,.failed{color:#ff8292}.running{color:#82baff}button{background:#242632;border:1px solid #454654;color:white;border-radius:8px;padding:10px;cursor:pointer}
     section{padding:18px 0;display:flex;gap:12px;flex-wrap:wrap}strong{font-size:1.35em}small{color:#bfc2d0}form{display:flex;gap:10px;flex-wrap:wrap}input{flex:1;min-width:170px;color:white;background:#171921;border:1px solid #595a62;padding:14px;border-radius:8px;font:inherit}
-    #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}</style>
+    #ask{background:#b42139;border:none;font-weight:700}output{display:block;margin:15px 0;overflow-wrap:anywhere;line-height:1.6}button:hover{border-color:#ff4157}nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin:1rem 0}nav a{color:#a8d6ff;padding:10px 0;text-underline-offset:4px}nav a:focus-visible{outline:2px solid white}</style>
     <header>KMJ TECHNO / KRISTI<h1>Mission Control</h1></header>
     <p>${remote}</p>${pause}
     <form id="query"><input id="question" maxlength="200" autocomplete="off" aria-label="Ask Kristi" placeholder="काम बताओ · blockers · mission · job ID" required>
@@ -90,6 +92,12 @@ export function dashboard(queue,current=()=>null) {
     document.getElementById('en').onclick=()=>last?.lang==='en'?speak('en',last.text):speak('en','${done} completed. ${blocked} need attention.')
     setInterval(()=>{if(!field.value && document.activeElement!==field && !document.hidden && !speech?.speaking) location.reload()},15000)
     </script>
+    <nav aria-label="Main Platform owner pages">
+      <a target="_blank" rel="noopener noreferrer" href="https://kmjtechno.com/super-admin">Business &amp; revenue</a>
+      <a target="_blank" rel="noopener noreferrer" href="https://kmjtechno.com/operator/payments">Payments</a>
+      <a target="_blank" rel="noopener noreferrer" href="https://kmjtechno.com/operator/kslp">Licensing Hub</a>
+    </nav>
+    <small>Opens KMJ Main Platform in a new tab. Owner sign-in required.</small>
     <table><thead><tr><th>Mission</th><th>State</th><th>Attempts</th></tr></thead>
     <tbody>${rows||'<tr><td colspan="3">No missions yet</td></tr>'}</tbody></table></html>`)
   })
