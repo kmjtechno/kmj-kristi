@@ -6,13 +6,19 @@ rev=${1:-}
 mode=${2:---check}
 [[ $mode == --check || $mode == --activate ]]
 [[ $rev =~ ^[0-9a-f]{40}$ && $EUID == 0 && $(hostname -s) == KMJ-elite ]]
-# Exclude the active free probe and worker activation, in the same lock order.
-exec 6>/run/kmj-kristi-finish.lock
-flock -n 6
-exec 7>/run/kmj-kristi-activate.lock
-flock -n 7
-exec 9>/run/kmj-kristi-worker.lock
-flock -n 9
+# A check only reads the running services and tests a private copy.
+# Never take locks needed by the scheduled probe during offline QA.
+if [[ $mode == --activate ]]; then
+  exec 6>/run/kmj-kristi-finish.lock
+  flock -n 6
+  exec 7>/run/kmj-kristi-activate.lock
+  flock -n 7
+  exec 9>/run/kmj-kristi-worker.lock
+  flock -n 9
+else
+  exec 8>/run/kmj-kristi-check.lock
+  flock -n 8
+fi
 [[ $(git remote get-url origin) == https://github.com/kmjtechno/kmj-kristi.git ]]
 [[ $(git rev-parse HEAD) == "$rev" && -z $(git status --porcelain) ]]
 git merge-base --is-ancestor 5cee9b7b676956d704e7135fdfa010b68c6ee6c5 "$rev"
@@ -63,6 +69,7 @@ unchanged(){
 }
 unchanged
 qa=
+dest=
 phase=TESTS
 receipt(){
   printf 'KRISTI_UPDATE=%s REV=%s PHASE=%s\n' "$1" "$rev" "$phase" |
@@ -72,6 +79,7 @@ on_exit(){
   result=$?
   trap - EXIT
   if [[ -n ${qa:-} ]]; then rm -f "$qa"; fi
+  if [[ $mode == --check && ${dest:-} == /opt/kmj-kristi/"$rev".???????? ]]; then rm -rf -- "$dest"; fi
   if ((result!=0)); then receipt FAILED || true; fi
   exit "$result"
 }
@@ -98,10 +106,11 @@ phase=REHEARSAL
 if [[ $mode == --check ]]; then
   test "$(prop "$unit" MainPID)" = "$pid"
   unchanged
+  test ! -e "$override"
+  render_release "$prior" | cmp -s - "$previous"
   clean "$old"
   printf 'KRISTI_CHECK=PASS REV=%s LIVE_CHANGE=NONE\n' "$rev" |
     runuser -u kmjkristicb -- bash -c 'set -eu; cd "$1"; mkdir -p state; test ! -L state; cd state; tmp=$(mktemp); cat > "$tmp"; mv -T "$tmp" kristi-check.txt; cat kristi-check.txt' _ "$dev"
-  rm -rf -- "$dest"
   exit 0
 fi
 phase=BACKUP
