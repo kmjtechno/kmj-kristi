@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 const code=readFileSync(new URL('./elite-live-check.sh',import.meta.url),'utf8').split("--input-type=module -e '")[1].split("'\nimport re")[0]
-function run(status,hint,reason="rate_limited"){
-  const fake=`let calls=0;globalThis.fetch=async()=>{calls++;if(calls>2)process.exit(20);return Response.json({error:{code:${JSON.stringify(reason)}}},{status:${status},headers:{"Retry-After":${JSON.stringify(hint)}}})};`
+function run(status,hint,reason="rate_limited",message=""){
+  const fake=`let calls=0;globalThis.fetch=async()=>{calls++;if(calls>2)process.exit(20);return Response.json({error:{code:${JSON.stringify(reason)},message:${JSON.stringify(message)}}},{status:${status},headers:{"Retry-After":${JSON.stringify(hint)}}})};`
   const r=spawnSync(process.execPath,['--input-type=module','-e',fake+code.replace('await pause((first+2)*1000)','if(first!==60)process.exit(21)')+';console.log(calls)'],{input:'kmjmf_'+'x'.repeat(48),encoding:'utf8',timeout:4000})
   assert.equal(r.status,0,r.stderr)
   return r.stdout.trim()
@@ -15,6 +15,15 @@ for(const reason of ['daily_cap_reached','credit_cap_reached','provider_daily_qu
   const out=run(429,'5',reason)
   assert.match(out,/ATTEMPTS=1 .*\n1$/)
   assert.doesNotMatch(out,/sensitive/i)
+}
+for(const [message,label] of [
+  ['Token rate limit reached.','TOKEN_RATE_LIMITED'],
+  ['No verified-zero route could answer this request.','GATEWAY_RATE_LIMITED']
+]){
+  const out=run(429,'5','rate_limited',message)
+  assert.ok(out.includes('REASON='+label+' '))
+  assert.match(out,/ATTEMPTS=1 WAIT_HINT=0 RETRY_AFTER=5\n1$/)
+  assert.ok(!out.includes(message))
 }
 console.log('FREE_COOLDOWN_PASS')
 if(process.env.KRISTI_CODEBRIDGE_ROOT){
