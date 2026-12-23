@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 
+// Only the native transport observer can mark a failure as safe before dispatch.
+const admissionLimited=Symbol('admissionLimited')
+
 export const actions = new Map([
   ['fleet.read_queue', ['list_devices', []]],
   ['capacity', ['execution_capacity', ['device','project']]],
@@ -69,9 +72,15 @@ export class Missions {
       ON CONFLICT(id) DO UPDATE SET seconds=min(3600,seconds*2) RETURNING seconds`)
     const pause=this.db.prepare("INSERT INTO model_pause VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until_ms=max(until_ms,excluded.until_ms)")
     return async question=>{
-      let limited=false
+      let limited=false, admissionOnly=true
       try {
         const result=await answer(question,undefined,async(url,options)=>{
+          // Once a POST or an unknown request starts, its outcome may be ambiguous.
+          // Only a bodyless strict admission GET can be repeated with fresh consent.
+          admissionOnly &&= url==='https://kmjtechno.com/api/modelfabric/v1/models'
+            && options?.method==='GET' && options.redirect==='error' && options.body==null
+            && options.headers?.['X-ModelFabric-Policy']==='strict-free-cloud'
+            && /^[a-f0-9]{64}$/.test(options.headers['X-ModelFabric-Request-Digest'])
           const response=await request(url,options)
           if(response.status===429){
             const first=!limited
@@ -88,7 +97,7 @@ export class Missions {
         if(result!=null)this.db.exec('DELETE FROM model_backoff')
         return result
       } catch(error) {
-        if(limited)throw Object.assign(Error('Rate limited'),{modelLimited:true})
+        if(limited)throw Object.assign(Error('Rate limited'),{modelLimited:true,[admissionLimited]:admissionOnly})
         throw error
       }
     }
@@ -129,6 +138,11 @@ export class Missions {
       if (result==null || JSON.stringify(result).length>262144) throw Error('Invalid response')
       this.finish(job,'done',result)
     } catch (e) {
+      if(action==='ask' && e?.[admissionLimited] && job.attempt<3){
+        // claim() enforces the persistent model pause and the three-attempt limit.
+        this.finish(job,'queued','MODEL_ADMISSION_RATE_LIMITED')
+        return true
+      }
       const retry=action!=='ask' && e.retryable===true
       this.finish(job,retry ? (job.attempt<3?'queued':'failed'):'blocked',
         action==='ask'?(e?.modelLimited?'MODEL_RATE_LIMITED':'MODEL_ADMISSION_OR_RESPONSE_FAILED'):'READ_UNAVAILABLE')
