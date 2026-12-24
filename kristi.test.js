@@ -60,6 +60,41 @@ test('consent required, responses are inert',async()=>{
   await q.drain({answer:modelFabric(fake,{},()=>true)})
   assert.equal(calls,1);assert.equal(q.list().length,1);assert.equal(q.get(id).state,'done')
 })
+test('free-check retries once on retryable POST 429 failover and never retries admission refusal',async()=>{
+  const {check}=await import('./ops/free-check.mjs')
+  const tok='kmjmf_'+'a'.repeat(48)
+  const planBody=JSON.stringify({
+    object:'list',
+    modelfabric:{scope:'private-source-coding',policy:'strict-free-cloud',routes:2,free_routes:2,status:'ROUTE_AVAILABLE'}
+  })
+  let postCalls=0
+  const req429=async(url,opts)=>{
+    if(opts?.method==='POST'){
+      postCalls++
+      return new Response('',{status:postCalls===1?429:200})
+    }
+    return new Response(planBody,{status:200,headers:{'Content-Type':'application/json'}})
+  }
+  const probe429=async(_tok,req)=>{
+    const res=await req('https://kmjtechno.com/api/modelfabric/v1/chat/completions',{method:'POST'})
+    if(!res.ok) throw Error('NATIVE_MODEL_FABRIC_NOT_AUTHORIZED')
+    return true
+  }
+  assert.equal(await check(tok,req429,probe429),'ANSWER_VERIFIED')
+  assert.equal(postCalls,2)
+  let getCalls=0
+  const reqGet=async(url)=>{
+    if(url.includes('/models')) return new Response(planBody,{status:200,headers:{'Content-Type':'application/json'}})
+    return new Response('',{status:429})
+  }
+  const probeGet=async(_tok,req)=>{
+    getCalls++
+    await req('https://kmjtechno.com/api/modelfabric/v1/admission',{method:'GET'})
+    throw Error('NATIVE_MODEL_FABRIC_NOT_AUTHORIZED')
+  }
+  assert.equal(await check(tok,reqGet,probeGet),'NATIVE_ADMISSION_OR_GENERATION_BLOCKED')
+  assert.equal(getCalls,1)
+})
 test('retry limit and error sanitization',async()=>{
   const q=queue(),id=q.add('devices')
   for(let i=0;i<4;i++){
