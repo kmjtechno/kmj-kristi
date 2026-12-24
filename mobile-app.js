@@ -1,26 +1,45 @@
-// Zero-dependency installable Full-Control Mobile App (PWA) for Kristi.
+// Zero-dependency installable Full-Control Mobile App (PWA) for Kristi (KMJ TECHNO Branded).
 // 4-Tab Native Mobile UI: Chat + Voice Mic/TTS, Control Center, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
 import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
 import { planWithModelFabric } from './planner.js'
 
-const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#0F172A"/><circle cx="96" cy="96" r="56" fill="none" stroke="#5EEAD4" stroke-width="12"/><circle cx="96" cy="96" r="22" fill="#0D6E6E"/></svg>`
+const HERE = dirname(fileURLToPath(import.meta.url))
+
+// Canonical KMJ TECHNO brand icon (from kmj-main-platform/apps/platform/public/favicon.svg)
+const KMJ_ICON_PNG_B64 = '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'
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#080d16"/><image width="64" height="64" href="data:image/png;base64,${KMJ_ICON_PNG_B64}"/></svg>`
+
+function loadAppIconPng() {
+  const localPath = join(HERE, 'assets', 'kmj-app-icon.png')
+  if (existsSync(localPath)) {
+    try { return readFileSync(localPath) } catch {}
+  }
+  return Buffer.from(KMJ_ICON_PNG_B64, 'base64')
+}
+const ICON_PNG = loadAppIconPng()
 
 const MANIFEST_JSON = JSON.stringify({
   name: 'Kristi',
   short_name: 'Kristi',
-  description: 'Full-control mobile command center, Hinglish AI chat, and 1-tap approval app.',
+  description: 'Kristi — Private mobile command center by KMJ TECHNO.',
   start_url: '/',
   display: 'standalone',
-  background_color: '#0B1120',
-  theme_color: '#0D6E6E',
-  icons: [{ src: '/icon.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' }],
+  background_color: '#080d16',
+  theme_color: '#090f19',
+  icons: [
+    { src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    { src: '/icon.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+  ],
 })
 
 const SERVICE_WORKER_JS = `
-const CACHE = 'kristi-pwa-v4';
-const SHELL = ['/', '/manifest.json', '/icon.svg'];
+const CACHE = 'kristi-pwa-v5';
+const SHELL = ['/', '/manifest.json', '/icon.png', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -34,7 +53,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let data = { title: 'Kristi', body: 'New alert or approval waiting.' };
   try { if (e.data) data = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(data.title || 'Kristi', { body: data.body || '', icon: '/icon.svg' }));
+  e.waitUntil(self.registration.showNotification(data.title || 'Kristi', { body: data.body || '', icon: '/icon.png' }));
 });
 `
 
@@ -43,59 +62,64 @@ const APP_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0D6E6E">
+<meta name="theme-color" content="#090f19">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Kristi</title>
 <style>
-:root{--bg:#0B1120;--panel:#111827;--panel2:#162033;--line:#1E293B;--ink:#F8FAFC;--mute:#94A3B8;--teal:#14B8A6;--teal-bg:#0D3331;--amber:#F59E0B;--red:#EF4444}
+/* KMJ TECHNO Enterprise Command OS palette */
+:root{--bg:#080d16;--panel:#111a29;--panel2:#101a27;--line:#2b394b;--ink:#f3f6ff;--mute:#9eacc1;--accent:#38bdf8;--accent2:#14b8a6;--accent-bg:#0d273b;--amber:#f59e0b;--red:#ef4444}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header{position:sticky;top:0;z-index:20;background:rgba(11,17,32,.94);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-header h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 42% 0%,#192b40 0%,#0a111e 34%,#070c15 92%);color:var(--ink);font:15px/1.45 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:20;background:rgba(8,13,22,.94);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand img{width:30px;height:30px;border-radius:8px;border:1px solid rgba(56,189,248,.35);background:#080d16;flex-shrink:0}
+.brand-txt{display:flex;flex-direction:column;line-height:1.1}
+.brand-txt strong{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+.brand-txt span{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
 .hdr-btns{display:flex;gap:6px;align-items:center}
 main{max-width:640px;margin:0 auto;padding:14px 14px 148px;display:flex;flex-direction:column;gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card{background:rgba(17,26,41,.92);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
-.kpi strong{display:block;font-size:18px;color:var(--teal);line-height:1.2}
+.kpi{background:rgba(17,26,41,.92);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.kpi strong{display:block;font-size:18px;color:var(--accent);line-height:1.2}
 .kpi span{font-size:11px;color:var(--mute)}
-h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
+h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
 .approval{border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);border-radius:12px;padding:12px;margin-bottom:10px}
 .approval:last-child{margin-bottom:0}
 .btn-row{display:flex;gap:8px;margin-top:10px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 button{border:0;border-radius:10px;padding:10px 12px;font:600 13px inherit;cursor:pointer;transition:opacity .15s}
 button:active{opacity:.78}
-.btn-ok{background:var(--teal);color:#042F2E;flex:1}
-.btn-no{background:#1E293B;color:var(--ink)}
-.btn-warn{background:rgba(245,158,11,.18);color:#FCD34D;border:1px solid rgba(245,158,11,.35)}
-.btn-chip{background:#1E293B;color:var(--ink);font-size:12px;padding:7px 10px;border-radius:999px;white-space:nowrap}
-.btn-chip.on{background:var(--teal-bg);color:#5EEAD4;border:1px solid rgba(20,184,166,.5)}
-.btn-mic{background:#1E293B;color:var(--teal);padding:10px 12px;border-radius:12px;flex:0}
-.btn-mic.rec{background:var(--red);color:#fff}
+.btn-ok{background:linear-gradient(135deg,#38bdf8,#14b8a6);color:#041522;flex:1}
+.btn-no{background:#162235;color:var(--ink);border:1px solid var(--line)}
+.btn-warn{background:rgba(245,158,11,.15);color:#fcd34d;border:1px solid rgba(245,158,11,.35)}
+.btn-chip{background:#162235;color:var(--ink);border:1px solid var(--line);font-size:12px;padding:6px 10px;border-radius:999px;white-space:nowrap}
+.btn-chip.on{background:var(--accent-bg);color:#7dd3fc;border-color:rgba(56,189,248,.6)}
+.btn-mic{background:#162235;border:1px solid var(--line);color:var(--accent);padding:10px 12px;border-radius:12px;flex:0}
+.btn-mic.rec{background:var(--red);color:#fff;border-color:var(--red)}
 .chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chat-box{display:flex;flex-direction:column;gap:8px;min-height:220px}
 .msg{padding:10px 13px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;max-width:92%;align-self:flex-start;font-size:14px}
-.msg.me{background:var(--teal-bg);border-color:rgba(20,184,166,.4);align-self:flex-end}
-.msg.err{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4);color:#FCA5A5}
+.msg.me{background:var(--accent-bg);border-color:rgba(56,189,248,.45);align-self:flex-end}
+.msg.err{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4);color:#fca5a5}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
 .row:last-child{border-bottom:0}
-.badge{font-size:11px;padding:2px 7px;border-radius:999px;background:#1E293B;color:var(--mute)}
-.st-done,.st-approved,.st-auto_approved{color:var(--teal)}.st-blocked,.st-failed,.st-rejected{color:var(--red)}.st-queued,.st-running{color:var(--amber)}
-.composer{position:fixed;bottom:60px;left:0;right:0;z-index:15;background:rgba(11,17,32,.96);border-top:1px solid var(--line);padding:8px 12px}
+.badge{font-size:11px;padding:2px 7px;border-radius:999px;background:#162235;border:1px solid var(--line);color:var(--mute)}
+.st-done,.st-approved,.st-auto_approved{color:var(--accent2)}.st-blocked,.st-failed,.st-rejected{color:var(--red)}.st-queued,.st-running{color:var(--amber)}
+.composer{position:fixed;bottom:60px;left:0;right:0;z-index:15;background:rgba(8,13,22,.96);border-top:1px solid var(--line);padding:8px 12px}
 .composer form{max-width:640px;margin:0 auto;display:flex;gap:7px}
-input,select,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0}
+input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0}
 .composer input{flex:1}
-nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:60px;background:rgba(11,17,32,.98);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:60px;background:rgba(8,13,22,.98);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
 nav.tabs button{background:none;color:var(--mute);border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;padding:4px}
-nav.tabs button.active{color:var(--teal)}
+nav.tabs button.active{color:var(--accent)}
 nav.tabs button span.ic{font-size:18px;line-height:1}
-.pill-cnt{background:var(--amber);color:#0B1120;border-radius:999px;padding:0 5px;font-size:10px;margin-left:3px}
+.pill-cnt{background:var(--amber);color:#080d16;border-radius:999px;padding:0 5px;font-size:10px;margin-left:3px}
 .hidden{display:none !important}
 .stack{display:flex;flex-direction:column;gap:8px}
 small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
@@ -103,7 +127,13 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
 </head>
 <body>
 <header>
-  <h1><span class="dot"></span>Kristi</h1>
+  <div class="brand">
+    <img src="/icon.png" alt="KMJ TECHNO">
+    <div class="brand-txt">
+      <strong>Kristi</strong>
+      <span>KMJ TECHNO</span>
+    </div>
+  </div>
   <div class="hdr-btns">
     <button class="btn-chip hidden" id="installBtn">Install</button>
     <button class="btn-chip" id="ttsBtn" title="Speak replies">Voice</button>
@@ -460,8 +490,12 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       res.end(SERVICE_WORKER_JS); return
     }
     if (req.method === 'GET' && url.pathname === '/icon.svg') {
-      res.writeHead(200, { 'Content-Type': 'image/svg+xml' })
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' })
       res.end(ICON_SVG); return
+    }
+    if (req.method === 'GET' && (url.pathname === '/icon.png' || url.pathname === '/apple-touch-icon.png')) {
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' })
+      res.end(ICON_PNG); return
     }
 
     if (url.pathname.startsWith('/api/')) {
