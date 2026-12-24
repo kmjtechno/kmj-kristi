@@ -99,6 +99,16 @@ export class Heartbeat {
     return until
   }
 
+  unmute() {
+    this.db.prepare('DELETE FROM alert_silences WHERE id=1').run()
+    return 0
+  }
+
+  mutedUntil(now = Date.now()) {
+    const until = this.db.prepare('SELECT until_ms FROM alert_silences WHERE id=1').get()?.until_ms ?? 0
+    return until > now ? until : 0
+  }
+
   isQuietHoursIst(now = Date.now()) {
     const istMinutes = Math.floor((now + 5.5 * 3600000) / 60000) % 1440
     const hour = Math.floor(istMinutes / 60)

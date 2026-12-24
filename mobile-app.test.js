@@ -5,16 +5,23 @@ import { Missions } from './core.js'
 import { JarvisMemory } from './memory.js'
 import { ApprovalGate, TIERS } from './governance.js'
 import { ToolRegistry, Heartbeat } from './router.js'
-import { planWithModelFabric, localFallbackReply, createModelFabricAnswerFn } from './planner.js'
+import { planWithModelFabric, localFallbackReply, createModelFabricAnswerFn, buildCachedPrompt } from './planner.js'
 import { createKristiMobileApp } from './mobile-app.js'
 import { registerDefaultTools, readHostVitals } from './telegram-daemon.js'
 
 const TEST_HMAC = ['kmj', 'unit', 'hmac', '0123456789abcdef'].join('-')
 
-test('planner: graceful Hinglish localFallbackReply and 429 single-shot retry failover', async () => {
+test('planner: graceful Hinglish localFallbackReply, chat history prompt, and 429 single-shot retry failover', async () => {
   const hi = localFallbackReply('Hello', { jobs: [{ state: 'done' }], approvals: [] })
   assert.match(hi, /Namaste/i)
   assert.doesNotMatch(hi, /^Done$/)
+
+  const built = buildCachedPrompt({
+    query: 'Aur batao',
+    history: [{ role: 'owner', text: 'KMJ status?' }, { role: 'assistant', text: 'Sab online hai.' }],
+  })
+  assert.match(built.user, /Recent chat context:/)
+  assert.match(built.user, /KMJ status\?/)
 
   let calls = 0
   const answer = createModelFabricAnswerFn({
@@ -31,7 +38,7 @@ test('planner: graceful Hinglish localFallbackReply and 429 single-shot retry fa
   assert.equal(out.reply, 'Failover OK')
 })
 
-test('mobile-app: serves 4-tab UI, host vitals, mission execution, proposals, memory, greetings, and 1-tap approval', async () => {
+test('mobile-app: serves 4-tab UI, PWA icons, host vitals, missions, approvals, memory CRUD, standing intents, and mute toggle', async () => {
   const q = new Missions(':memory:')
   const mem = new JarvisMemory(q.db)
   const gate = new ApprovalGate(q.db, TEST_HMAC)
@@ -53,7 +60,10 @@ test('mobile-app: serves 4-tab UI, host vitals, mission execution, proposals, me
     const html = await (await fetch(base + '/')).text()
     assert.ok(html.includes('tab-control'))
     assert.ok(html.includes('tab-memory'))
-    assert.equal((await fetch(base + '/icon.png')).status, 200)
+    assert.ok(html.includes('intentForm'))
+    assert.equal((await fetch(base + '/icon-192.png')).status, 200)
+    assert.equal((await fetch(base + '/icon-512.png')).status, 200)
+    assert.equal((await fetch(base + '/manifest.json')).status, 200)
     assert.equal((await fetch(base + '/api/state')).status, 401)
 
     const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` }
@@ -61,10 +71,39 @@ test('mobile-app: serves 4-tab UI, host vitals, mission execution, proposals, me
     assert.equal(state.approvals.length, 1)
     assert.ok(Array.isArray(state.receipts))
     assert.ok(Array.isArray(state.memories))
+    assert.ok(Array.isArray(state.intents))
+    assert.equal(state.mutedUntil, 0)
     assert.equal(typeof state.host.memUsedPct, 'number')
 
+    // Mute and unmute toggle
+    const muted = await (await fetch(base + '/api/mute', { method: 'POST', headers: auth, body: JSON.stringify({ minutes: 30 }) })).json()
+    assert.ok(muted.until > Date.now())
+    const unmuted = await (await fetch(base + '/api/mute', { method: 'POST', headers: auth, body: JSON.stringify({ minutes: 0 }) })).json()
+    assert.equal(unmuted.until, 0)
+
+    // Memory save + delete
+    const savedMem = await (await fetch(base + '/api/memory', {
+      method: 'POST', headers: auth, body: JSON.stringify({ title: 'Rule', body: 'Always test first' }),
+    })).json()
+    assert.equal(savedMem.ok, true)
+    const delMem = await (await fetch(base + '/api/memory/delete', {
+      method: 'POST', headers: auth, body: JSON.stringify({ id: savedMem.id }),
+    })).json()
+    assert.equal(delMem.ok, true)
+
+    // Standing intent add + trigger + cancel
+    const addInt = await (await fetch(base + '/api/intent/add', {
+      method: 'POST', headers: auth, body: JSON.stringify({ trigger: 'subah report', action: 'run morning check' }),
+    })).json()
+    assert.equal(addInt.ok, true)
+    const cancelInt = await (await fetch(base + '/api/intent/cancel', {
+      method: 'POST', headers: auth, body: JSON.stringify({ id: addInt.id }),
+    })).json()
+    assert.equal(cancelInt.ok, true)
+
+    // Chat greeting + mission queue + approval
     const greet = await (await fetch(base + '/api/chat', {
-      method: 'POST', headers: auth, body: JSON.stringify({ text: 'Hi' }),
+      method: 'POST', headers: auth, body: JSON.stringify({ text: 'Hi', history: [] }),
     })).json()
     assert.match(greet.reply, /Namaste/i)
 

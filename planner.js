@@ -15,15 +15,23 @@ const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
 const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 
-export function buildCachedPrompt({ query, memories = [], tools = [] }) {
+export function buildCachedPrompt({ query, memories = [], tools = [], history = [] }) {
   // Groq prompt caching matches static prefix first; dynamic context must always go strictly last.
   const toolLines = tools.slice(0, 5).map(t => `- ${t.name} (Tier ${t.tier}): ${t.description}`).join('\n')
   const memLines = memories.slice(0, 3).map(m => `- ${m.title}: ${m.body}`).join('\n')
+  const histLines = Array.isArray(history)
+    ? history
+        .slice(-4)
+        .filter(h => h && typeof h.text === 'string' && h.text.trim())
+        .map(h => `${h.role === 'owner' ? 'Owner' : 'Kristi'}: ${h.text.trim().slice(0, 220)}`)
+        .join('\n')
+    : ''
   const dynamicTail = [
     toolLines ? `Available tools (top ${Math.min(5, tools.length)}):\n${toolLines}` : 'Available tools: none',
     memLines ? `Relevant trusted memories:\n${memLines}` : 'Relevant trusted memories: none',
+    histLines ? `Recent chat context:\n${histLines}` : null,
     `Owner request: ${String(query ?? '').slice(0, 1000)}`,
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
   return { system: STATIC_SYSTEM_PREFIX, user: dynamicTail }
 }
 
@@ -173,11 +181,11 @@ export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key 
   }
 }
 
-export async function planWithModelFabric({ query, memories = [], tools = [], answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
+export async function planWithModelFabric({ query, memories = [], tools = [], history = [], answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
   if (typeof answerFn !== 'function') {
     return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
   }
-  const prompt = buildCachedPrompt({ query, memories, tools })
+  const prompt = buildCachedPrompt({ query, memories, tools, history })
   const combinedPrompt = `${prompt.system}\n\n${prompt.user}`
   let modelOut = null
   try {

@@ -1,8 +1,14 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner agent runtime, v0.5. Node 24.24 tested. No package installation required.
-This version handles status, fleet reads and specifically approved coding questions.
-It does not execute model output, write to remote machines, merge, deploy or issue financial actions.
+Private single-owner autonomous assistant & installable Mobile App (PWA), **v1.0.0**. Node.js 24 ESM, zero npm dependencies (`node:sqlite` WAL + FTS5, `node:crypto`, `node:http`).
+
+## v1.0.0 Production Capabilities
+
+- **Installable Mobile App (`mobile-app.js`)**: KMJ Main Platform dark theme (`#12151f`, KMJ Red `#e13242`, `#d72438 -> #566eae`), 4-tab native PWA (`Chat`, `Control`, `Approve`, `Memory`), exact `192x192` & `512x512` PNG icons, Hinglish Voice Mic + TTS, toast feedback, multi-turn chat history, and session lock.
+- **$0/Month AI Planner (`planner.js`)**: Strict-free-cloud KMJ ModelFabric admission ticket protocol (`modelfabric-auto`) with 1-shot 429/502/503 retry, Groq fallback, and graceful Hinglish local fallback.
+- **Unified Daemon (`telegram-daemon.js`)**: Serves the Mobile App (`127.0.0.1:18744`), runs a built-in 3s background mission worker, streams live `KMJ-elite` host vitals, and optionally runs the Telegram 1-tap approval bot.
+- **ADR-005 Tier A–D Governance (`governance.js`)**: Cryptographic HMAC 1-tap approvals, immutable audit receipts, StuckDetector, and CaMeL taint protection.
+- **Pure-SQLite Memory & 0-Token Standing Intents (`memory.js`, `router.js`)**: FTS5 BM25 recall, CRUD delete, armed standing intents, and Alertmanager-style mute/unmute heartbeat.
 
 ## First run
 

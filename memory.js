@@ -99,6 +99,22 @@ export class JarvisMemory {
     return newId
   }
 
+  remove(id) {
+    const num = Number(id)
+    if (!Number.isInteger(num) || num <= 0) return false
+    return this.db.prepare('DELETE FROM jarvis_memories WHERE id=?').run(num).changes === 1
+  }
+
+  listIntents(limit = 20) {
+    return this.db.prepare(
+      "SELECT id, trigger_pattern, action, cooldown_sec, max_fires, fires, expires_ms, status FROM jarvis_intents WHERE status='armed' ORDER BY expires_ms DESC LIMIT ?"
+    ).all(Math.max(1, Math.min(50, Number(limit) || 20)))
+  }
+
+  cancelIntent(id) {
+    return this.db.prepare("UPDATE jarvis_intents SET status='cancelled' WHERE id=? AND status='armed'").run(String(id ?? '')).changes === 1
+  }
+
   recall(query, { limit = 3, trustedOnly = true, kind = null, now = Date.now() } = {}) {
     const fts = sanitizeFtsQuery(query)
     if (!fts) return []

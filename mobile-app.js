@@ -46,7 +46,7 @@ const MANIFEST_JSON = JSON.stringify({
 })
 
 const SERVICE_WORKER_JS = `
-const CACHE = 'kristi-pwa-v7';
+const CACHE = 'kristi-pwa-v8';
 const SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.png', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -187,6 +187,10 @@ nav.tabs button span.ic{font-size:18px;line-height:1}
 small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-break:break-word}
 .sheet{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;padding:16px}
 .sheet-box{width:100%;max-width:480px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.toast{position:fixed;bottom:124px;left:50%;transform:translateX(-50%);z-index:60;background:var(--card);border:1px solid var(--teal);color:var(--ink);padding:9px 14px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.45);max-width:90vw;text-align:center}
+.toast.err{border-color:var(--red);color:#fca5a5}
+.msg.typing{opacity:.75;font-style:italic}
+.btn-del{background:rgba(225,50,66,.12);color:#fca5a5;border:1px solid rgba(225,50,66,.35);font-size:11px;padding:4px 8px;border-radius:8px;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -205,6 +209,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     <button class="btn-chip" id="muteBtn">Mute</button>
   </div>
 </header>
+<div id="toast" class="toast hidden"></div>
 
 <div id="installSheet" class="sheet hidden">
   <div class="sheet-box stack">
@@ -249,7 +254,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
-      <h2>Live Host Vitals <span id="vHost" class="badge">KMJ-elite</span></h2>
+      <h2>Live Host Vitals <span style="display:flex;gap:6px;align-items:center"><span id="vHost" class="badge">KMJ-elite</span><button class="btn-chip" id="lockBtn" style="padding:3px 8px;font-size:11px">Lock</button></span></h2>
       <div class="vitals">
         <div class="vital"><strong id="vLoad">-</strong><span>CPU Load</span></div>
         <div class="vital"><strong id="vMem">-</strong><span>RAM Used</span></div>
@@ -311,6 +316,16 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <textarea id="memBody" rows="2" placeholder="Rule, preference, or fact Kristi should remember..." required></textarea>
         <button class="btn-ok" type="submit">Save to SQLite Memory</button>
       </form>
+    </div>
+
+    <div class="card">
+      <h2>0-Token Standing Intents</h2>
+      <form id="intentForm" class="stack">
+        <input id="intentTrigger" placeholder="Trigger phrase (e.g. subah report)" required>
+        <input id="intentAction" placeholder="Action text (e.g. run morning fleet check)" required>
+        <button class="btn-ok" type="submit">Arm Standing Intent</button>
+      </form>
+      <div id="intentList" style="margin-top:10px"><span style="color:var(--mute)">No armed intents.</span></div>
     </div>
 
     <div class="card">
@@ -498,43 +513,114 @@ async function refresh() {
     }
 
     const ml = document.getElementById('memList');
-    ml.innerHTML = (s.memories || []).map(m => '<div class="row"><div><strong>' + esc(m.title) + '</strong><small class="sub">' + esc(m.body) + '</small></div><span class="badge">' + esc(m.kind) + '</span></div>').join('') || '<span style="color:var(--mute)">No memories saved yet.</span>';
+    ml.innerHTML = '';
+    if (!(s.memories || []).length) {
+      ml.innerHTML = '<span style="color:var(--mute)">No memories saved yet.</span>';
+    } else {
+      for (const m of s.memories) {
+        const row = document.createElement('div'); row.className = 'row';
+        row.innerHTML = '<div><strong>' + esc(m.title) + '</strong><small class="sub">' + esc(m.body) + '</small></div>';
+        const del = document.createElement('button'); del.className = 'btn-del'; del.textContent = 'Delete';
+        del.onclick = async () => { try { await api('/api/memory/delete', { id: m.id }); showToast('Memory deleted'); refresh(); } catch(e){ showToast(e.message, true); } };
+        row.append(del); ml.append(row);
+      }
+    }
+
+    const il = document.getElementById('intentList');
+    if (il) {
+      il.innerHTML = '';
+      if (!(s.intents || []).length) {
+        il.innerHTML = '<span style="color:var(--mute)">No armed intents.</span>';
+      } else {
+        for (const it of s.intents) {
+          const row = document.createElement('div'); row.className = 'row';
+          row.innerHTML = '<div><strong>' + esc(it.trigger_pattern) + '</strong><small class="sub">' + esc(it.action) + ' · ' + it.fires + '/' + it.max_fires + '</small></div>';
+          const can = document.createElement('button'); can.className = 'btn-del'; can.textContent = 'Cancel';
+          can.onclick = async () => { try { await api('/api/intent/cancel', { id: it.id }); showToast('Intent cancelled'); refresh(); } catch(e){ showToast(e.message, true); } };
+          row.append(can); il.append(row);
+        }
+      }
+    }
+
+    MUTED_UNTIL = Number(s.mutedUntil || 0);
+    const mb = document.getElementById('muteBtn');
+    const remMin = MUTED_UNTIL > Date.now() ? Math.ceil((MUTED_UNTIL - Date.now()) / 60000) : 0;
+    mb.textContent = remMin > 0 ? ('Muted ' + remMin + 'm') : 'Mute';
+    mb.classList.toggle('on', remMin > 0);
   } catch {}
+}
+
+let MUTED_UNTIL = 0;
+let toastTimer = null;
+function showToast(msg, isErr) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = String(msg || '');
+  el.classList.toggle('err', Boolean(isErr));
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
 async function sendChat(q) {
   if (!q.trim()) return;
+  const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
   addMsg(q, 'me');
+  const log = document.getElementById('chatLog');
+  const typing = document.createElement('div');
+  typing.className = 'msg typing';
+  typing.textContent = 'Kristi soch rahi hai...';
+  log.appendChild(typing);
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   try {
-    const r = await api('/api/chat', { text: q });
+    const r = await api('/api/chat', { text: q, history: recentHistory });
+    typing.remove();
     const out = r.reply || r.text || r.message || r.error || 'No response received.';
     addMsg(out, r.error ? 'err' : '');
     if (!r.error) speakText(out);
     if (r.proposal && r.proposal.status === 'pending') {
       addMsg('Tier ' + r.proposal.tier + ' approval created! Open Approve tab to 1-tap confirm.', '');
+      showToast('Approval waiting in Approve tab');
     }
     refresh();
-  } catch (e) { if (e.message !== 'AUTH') addMsg('Error: ' + e.message, 'err'); }
+  } catch (e) {
+    typing.remove();
+    if (e.message !== 'AUTH') addMsg('Error: ' + e.message, 'err');
+  }
 }
 
-document.getElementById('authForm').onsubmit = e => { e.preventDefault(); ACCESS = document.getElementById('tokInput').value.trim(); localStorage.setItem('kristi_token', ACCESS); refresh(); };
+document.getElementById('authForm').onsubmit = e => { e.preventDefault(); ACCESS = document.getElementById('tokInput').value.trim(); localStorage.setItem('kristi_token', ACCESS); showToast('Kristi unlocked'); refresh(); };
 document.getElementById('chatForm').onsubmit = e => { e.preventDefault(); const f = document.getElementById('msgInput'); sendChat(f.value); f.value = ''; };
-document.getElementById('syncBtn').onclick = () => refresh();
-document.getElementById('muteBtn').onclick = async () => { try { const r = await api('/api/mute', { minutes: 60 }); addMsg(r.message, ''); } catch(e){ addMsg(e.message, 'err'); } };
+document.getElementById('syncBtn').onclick = () => { refresh(); showToast('Synced'); };
+document.getElementById('muteBtn').onclick = async () => {
+  try {
+    const isMuted = MUTED_UNTIL > Date.now();
+    const r = await api('/api/mute', { minutes: isMuted ? 0 : 60 });
+    showToast(r.message);
+    refresh();
+  } catch(e){ showToast(e.message, true); }
+};
+document.getElementById('lockBtn').onclick = () => {
+  ACCESS = '';
+  localStorage.removeItem('kristi_token');
+  document.getElementById('tokInput').value = '';
+  document.getElementById('authCard').classList.remove('hidden');
+  showToast('App locked');
+};
 document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
 
 // Control Center actions
-document.getElementById('actFleet').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'fleet.read_queue' }); alert('Queued fleet check: ' + r.id); refresh(); } catch(e){ alert(e.message); } };
-document.getElementById('actStatus').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'status' }); alert('Queued status check: ' + r.id); refresh(); } catch(e){ alert(e.message); } };
-document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kmj-kristi-jarvis.service', diffSummary: 'Owner mobile requested service restart' }); switchTab('approvals'); refresh(); } catch(e){ alert(e.message); } };
-document.getElementById('actDeploy').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'prod.activate', target: 'kmj-main-platform', diffSummary: 'Owner mobile requested guarded release check' }); switchTab('approvals'); refresh(); } catch(e){ alert(e.message); } };
+document.getElementById('actFleet').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'fleet.read_queue' }); showToast('Fleet check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
+document.getElementById('actStatus').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'status' }); showToast('Status check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
+document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kmj-kristi-jarvis.service', diffSummary: 'Owner mobile requested service restart' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
+document.getElementById('actDeploy').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'prod.activate', target: 'kmj-main-platform', diffSummary: 'Owner mobile requested guarded release check' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('missionForm').onsubmit = async e => {
   e.preventDefault();
   const inp = document.getElementById('missionInput');
-  try { const r = await api('/api/mission/add', { input: inp.value.trim() }); inp.value = ''; alert('Mission queued: ' + r.id); refresh(); } catch(err){ alert(err.message); }
+  try { await api('/api/mission/add', { input: inp.value.trim() }); inp.value = ''; showToast('Mission queued'); refresh(); } catch(err){ showToast(err.message, true); }
 };
 
-// Memory FTS5 actions
+// Memory FTS5 & Standing Intents actions
 document.getElementById('memSearchForm').onsubmit = async e => {
   e.preventDefault();
   const q = document.getElementById('memQuery').value.trim();
@@ -542,7 +628,7 @@ document.getElementById('memSearchForm').onsubmit = async e => {
   try {
     const r = await api('/api/memory', { query: q });
     document.getElementById('memHits').innerHTML = (r.hits || []).map(h => '<div class="row"><div><strong>' + esc(h.title) + '</strong><small class="sub">' + esc(h.body) + '</small></div></div>').join('') || '<span style="color:var(--mute)">No matching memories.</span>';
-  } catch(err){ alert(err.message); }
+  } catch(err){ showToast(err.message, true); }
 };
 document.getElementById('memSaveForm').onsubmit = async e => {
   e.preventDefault();
@@ -552,8 +638,21 @@ document.getElementById('memSaveForm').onsubmit = async e => {
     await api('/api/memory', { title, body, kind: 'semantic' });
     document.getElementById('memTitle').value = '';
     document.getElementById('memBody').value = '';
+    showToast('Memory saved');
     refresh();
-  } catch(err){ alert(err.message); }
+  } catch(err){ showToast(err.message, true); }
+};
+document.getElementById('intentForm').onsubmit = async e => {
+  e.preventDefault();
+  const trigger = document.getElementById('intentTrigger').value.trim();
+  const action = document.getElementById('intentAction').value.trim();
+  try {
+    await api('/api/intent/add', { trigger, action });
+    document.getElementById('intentTrigger').value = '';
+    document.getElementById('intentAction').value = '';
+    showToast('Standing intent armed');
+    refresh();
+  } catch(err){ showToast(err.message, true); }
 };
 
 // Hinglish Voice Mic (Web Speech API)
@@ -653,13 +752,16 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             'SELECT id, approval_id, tier, action, target, status, ts_ms FROM action_receipts ORDER BY id DESC LIMIT 20'
           ).all() : []
           const memories = memory ? memory.db.prepare(
-            'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories ORDER BY id DESC LIMIT 15'
+            'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories WHERE superseded_by IS NULL ORDER BY id DESC LIMIT 15'
           ).all() : []
+          const intents = memory ? memory.listIntents(20) : []
           sendJson(res, 200, {
             jobs,
             approvals,
             receipts,
             memories,
+            intents,
+            mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
@@ -679,6 +781,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             query: routed.query,
             memories: routed.memories,
             tools: routed.tools,
+            history: Array.isArray(body.history) ? body.history.slice(-4) : [],
             answerFn,
             gate,
             context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
@@ -733,10 +836,39 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           }
           return
         }
+        if (req.method === 'POST' && url.pathname === '/api/memory/delete') {
+          const body = await readJson(req)
+          const ok = memory.remove(body.id)
+          sendJson(res, 200, { ok })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/intent/add') {
+          const body = await readJson(req)
+          const id = 'int-' + Date.now().toString(36)
+          memory.addIntent({
+            id,
+            triggerPattern: String(body.trigger ?? '').trim(),
+            action: String(body.action ?? '').trim(),
+          })
+          sendJson(res, 200, { ok: true, id })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/intent/cancel') {
+          const body = await readJson(req)
+          const ok = memory.cancelIntent(body.id)
+          sendJson(res, 200, { ok })
+          return
+        }
         if (req.method === 'POST' && url.pathname === '/api/mute') {
           const body = await readJson(req)
-          const until = heartbeat.mute(body.minutes ?? 60)
-          sendJson(res, 200, { ok: true, until, message: `Non-P0 alerts muted for ${body.minutes ?? 60} min.` })
+          if (Number(body.minutes) === 0) {
+            heartbeat.unmute()
+            sendJson(res, 200, { ok: true, until: 0, message: 'Alerts unmuted.' })
+          } else {
+            const mins = Number(body.minutes ?? 60)
+            const until = heartbeat.mute(mins)
+            sendJson(res, 200, { ok: true, until, message: `Non-P0 alerts muted for ${mins} min.` })
+          }
           return
         }
       } catch (err) {
