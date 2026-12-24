@@ -51,6 +51,7 @@ test('mobile-app: serves 4-tab UI, PWA icons, host vitals, missions, approvals, 
   const server = createKristiMobileApp({
     appToken: access, queue: q, memory: mem, gate, registry: reg, heartbeat: hb,
     hostVitals: () => readHostVitals(false),
+    probeSite: async url => ({ url, ok: true, status: 200, latencyMs: 35, checkedAt: Date.now() }),
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -125,6 +126,23 @@ test('mobile-app: serves 4-tab UI, PWA icons, host vitals, missions, approvals, 
       method: 'POST', headers: auth, body: JSON.stringify({ id: prop.id, sig: state.approvals[0].sig }),
     })).json()
     assert.equal(ok.ok, true)
+
+    // Jarvis Briefing + Natural Hinglish instant actions ("yaad rakho", "server health", "site check")
+    const br = await (await fetch(base + '/api/briefing', { headers: auth })).json()
+    assert.ok(br.summary.includes('Kristi'))
+    assert.ok(['nominal', 'attention', 'alert'].includes(br.health))
+
+    const rem = await (await fetch(base + '/api/chat', {
+      method: 'POST', headers: auth, body: JSON.stringify({ text: 'yaad rakho kal 10 baje backup check karna hai' }),
+    })).json()
+    assert.equal(rem.route, 'jarvis_remember')
+    assert.match(rem.reply, /Yaad rakh liya/i)
+
+    const vit = await (await fetch(base + '/api/chat', {
+      method: 'POST', headers: auth, body: JSON.stringify({ text: 'server health' }),
+    })).json()
+    assert.equal(vit.route, 'jarvis_vitals')
+    assert.match(vit.reply, /RAM/i)
   } finally {
     server.close()
     q.db.close()

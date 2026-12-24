@@ -11,11 +11,15 @@ import { ToolRegistry, Heartbeat } from './router.js'
 import { TelegramJarvis } from './telegram.js'
 import { createKristiMobileApp } from './mobile-app.js'
 import { createModelFabricAnswerFn } from './planner.js'
+import { ProactiveWatchdog, readDetailedHostVitals } from './jarvis-core.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
 export function registerDefaultTools(registry) {
   const defaults = [
+    { name: 'briefing.full', tier: 'A', description: 'Run full live Jarvis briefing across server vitals, kmjtechno.com, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai jarvis' },
+    { name: 'host.vitals', tier: 'A', description: 'Read live KMJ-elite CPU load, RAM, disk usage, and uptime', keywords: 'server host cpu ram disk storage memory vitals health' },
+    { name: 'site.health', tier: 'A', description: 'Probe live HTTPS status and response latency of kmjtechno.com', keywords: 'website site kmjtechno ping live up down latency' },
     { name: 'fleet.status', tier: 'A', description: 'Read CodeBridge fleet online status and queue counts', keywords: 'fleet devices pc online queue status' },
     { name: 'platform.business', tier: 'A', description: 'Read Main Platform revenue, orders, and license counts', keywords: 'vyapar kamai revenue orders licenses business' },
     { name: 'code.worktree_fix', tier: 'B', description: 'Create isolated git worktree fix and run tests', keywords: 'bug fix code patch test pr worktree' },
@@ -44,15 +48,7 @@ export function loadConfig(env = process.env) {
 }
 
 export function readHostVitals(tgActive = false) {
-  const total = totalmem() || 1
-  const usedPct = Math.round(((total - freemem()) / total) * 100)
-  return {
-    hostname: hostname(),
-    uptimeMin: Math.floor(uptime() / 60),
-    load1m: Number((loadavg()[0] || 0).toFixed(2)),
-    memUsedPct: usedPct,
-    tgActive: Boolean(tgActive),
-  }
+  return readDetailedHostVitals(tgActive)
 }
 
 if (import.meta.main) {
@@ -76,6 +72,15 @@ if (import.meta.main) {
   const answerFn = createModelFabricAnswerFn({ endpoint: cfg.aiEndpoint, key: cfg.aiKey, groqKey: cfg.groqKey })
   const aiReady = Boolean(answerFn)
   const tgActive = Boolean(cfg.tgToken && cfg.tgOwnerId)
+
+  const watchdog = new ProactiveWatchdog({
+    queue,
+    gate,
+    heartbeat,
+    hostVitals: () => readHostVitals(tgActive),
+  })
+  watchdog.tick().catch(() => {})
+  const watchdogTimer = setInterval(() => { watchdog.tick().catch(() => {}) }, 60000)
 
   // Built-in background mission worker: drains queued mobile/CLI missions every 3s without overlap.
   let stepping = false
@@ -107,6 +112,7 @@ if (import.meta.main) {
       answerFn,
       aiReady,
       hostVitals: () => readHostVitals(tgActive),
+      watchdog,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady}`)
@@ -114,7 +120,7 @@ if (import.meta.main) {
   }
 
   let stopping = false
-  const stop = () => { stopping = true; clearInterval(workerTimer); server?.close(); feed?.close() }
+  const stop = () => { stopping = true; clearInterval(workerTimer); clearInterval(watchdogTimer); server?.close(); feed?.close() }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 

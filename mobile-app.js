@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
 import { planWithModelFabric } from './planner.js'
+import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -46,7 +47,7 @@ const MANIFEST_JSON = JSON.stringify({
 })
 
 const SERVICE_WORKER_JS = `
-const CACHE = 'kristi-pwa-v8';
+const CACHE = 'kristi-pwa-v9';
 const SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.png', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -136,10 +137,10 @@ main{max-width:640px;margin:0 auto;padding:14px 14px 148px;display:flex;flex-dir
 }
 .kpi strong{display:block;font-size:18px;color:var(--ink);line-height:1.2}
 .kpi span{font-size:11px;color:var(--mute)}
-.vitals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.vital{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
-.vital strong{display:block;font-size:14px;color:var(--teal)}
-.vital span{font-size:11px;color:var(--mute)}
+.vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.vital{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center}
+.vital strong{display:block;font-size:13px;color:var(--teal)}
+.vital span{font-size:10px;color:var(--mute)}
 h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
 .approval{border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);border-radius:12px;padding:12px;margin-bottom:10px}
 .approval:last-child{margin-bottom:0}
@@ -191,6 +192,27 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 .toast.err{border-color:var(--red);color:#fca5a5}
 .msg.typing{opacity:.75;font-style:italic}
 .btn-del{background:rgba(225,50,66,.12);color:#fca5a5;border:1px solid rgba(225,50,66,.35);font-size:11px;padding:4px 8px;border-radius:8px;flex-shrink:0}
+.hud{background:linear-gradient(145deg,rgba(28,33,48,.96),rgba(22,27,40,.96));border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;box-shadow:inset 0 1px 0 var(--hi),0 14px 36px rgba(0,0,0,.28)}
+.hud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hud-line{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);min-width:0}
+.dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;background:var(--teal);box-shadow:0 0 10px var(--teal)}
+.dot.attention{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+.dot.alert{background:var(--red);box-shadow:0 0 12px var(--red)}
+.hud-actions{display:flex;gap:8px}
+.hud-actions button{flex:1;padding:8px 10px;font-size:12px}
+.alert-strip{background:rgba(225,50,66,.14);border:1px solid rgba(225,50,66,.45);color:#fca5a5;border-radius:10px;padding:7px 10px;font-size:12px}
+.jarvis-modal{position:fixed;inset:0;z-index:70;background:radial-gradient(circle at 50% 38%,rgba(225,50,66,.18),rgba(18,21,31,.98) 65%);backdrop-filter:blur(18px);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:42px 20px 36px;text-align:center}
+.orb-wrap{position:relative;width:168px;height:168px;display:flex;align-items:center;justify-content:center;margin:20px 0}
+.orb-ring{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(225,50,66,.45);animation:orbPulse 2.2s ease-in-out infinite}
+.orb-ring.r2{inset:14px;border-color:rgba(86,110,174,.55);animation-delay:.5s}
+.orb-core{width:110px;height:110px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff6b78,#e13242 52%,#566eae 100%);box-shadow:0 0 42px rgba(225,50,66,.65),inset 0 2px 12px rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.08em;font-size:13px;color:#fff;transition:transform .25s,box-shadow .25s}
+.jarvis-modal.listening .orb-core{transform:scale(1.08);box-shadow:0 0 60px rgba(225,50,66,.88)}
+.jarvis-modal.thinking .orb-core{background:radial-gradient(circle at 35% 30%,#8ea6eb,#566eae 55%,#ae182b 100%);animation:orbSpin 1.4s linear infinite}
+.jarvis-modal.speaking .orb-core{background:radial-gradient(circle at 35% 30%,#5eead4,#14b8a6 55%,#566eae 100%);box-shadow:0 0 56px rgba(20,184,166,.7)}
+@keyframes orbPulse{0%,100%{transform:scale(.95);opacity:.55}50%{transform:scale(1.09);opacity:1}}
+@keyframes orbSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+.jv-status{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#f16c7a;font-weight:700}
+.jv-text{max-width:440px;font-size:15px;color:var(--ink);line-height:1.5;min-height:64px;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -222,6 +244,23 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
   </div>
 </div>
 
+<div id="jarvisModal" class="jarvis-modal hidden">
+  <div class="stack" style="align-items:center">
+    <div class="jv-status" id="jvStatus">KRISTI LIVE VOICE</div>
+    <small class="sub" id="jvSub">Hands-free Hinglish / English mode</small>
+  </div>
+  <div class="orb-wrap" id="jvOrbBtn">
+    <div class="orb-ring"></div>
+    <div class="orb-ring r2"></div>
+    <div class="orb-core">KRISTI</div>
+  </div>
+  <div class="jv-text" id="jvText">Tap the orb or speak: "Briefing", "Server health", "Site check", "Yaad rakho..."</div>
+  <div class="btn-row" style="width:100%;max-width:340px">
+    <button class="btn-ok" id="jvListenBtn">Speak Now</button>
+    <button class="btn-no" id="jvCloseBtn">Exit</button>
+  </div>
+</div>
+
 <main>
   <section id="authCard" class="card hidden">
     <h2>Owner Access Key</h2>
@@ -231,13 +270,24 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </form>
   </section>
 
-  <!-- TAB 1: CHAT + VOICE -->
+  <!-- TAB 1: CHAT + JARVIS HUD + VOICE -->
   <section id="tab-chat" class="stack">
+    <div class="hud" id="jarvisHud">
+      <div class="hud-top">
+        <div class="hud-line"><span class="dot" id="hudDot"></span><span id="hudHeadline">Kristi Jarvis HUD connecting...</span></div>
+      </div>
+      <div id="hudAlert" class="alert-strip hidden"></div>
+      <div class="hud-actions">
+        <button class="btn-ok" id="jarvisVoiceBtn">Jarvis Voice Mode</button>
+        <button class="btn-no" id="briefMeBtn">Brief Me</button>
+      </div>
+    </div>
     <div class="chips">
+      <button class="btn-chip" data-q="briefing">Briefing</button>
+      <button class="btn-chip" data-q="server health">Server</button>
+      <button class="btn-chip" data-q="kmjtechno.com check">Site Check</button>
       <button class="btn-chip" data-q="kaam batao">Kaam Batao</button>
       <button class="btn-chip" data-q="vyapar">Vyapar</button>
-      <button class="btn-chip" data-q="pc dikhao">Fleet</button>
-      <button class="btn-chip" data-q="rukawat">Blockers</button>
       <button class="btn-chip" data-q="/pending">Pending</button>
       <button class="btn-chip" id="clearChatBtn">Clear</button>
     </div>
@@ -257,7 +307,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <h2>Live Host Vitals <span style="display:flex;gap:6px;align-items:center"><span id="vHost" class="badge">KMJ-elite</span><button class="btn-chip" id="lockBtn" style="padding:3px 8px;font-size:11px">Lock</button></span></h2>
       <div class="vitals">
         <div class="vital"><strong id="vLoad">-</strong><span>CPU Load</span></div>
-        <div class="vital"><strong id="vMem">-</strong><span>RAM Used</span></div>
+        <div class="vital"><strong id="vMem">-</strong><span>RAM</span></div>
+        <div class="vital"><strong id="vDisk">-</strong><span>Disk</span></div>
         <div class="vital"><strong id="vUp">-</strong><span>Uptime</span></div>
       </div>
     </div>
@@ -463,7 +514,20 @@ async function refresh() {
       document.getElementById('vHost').textContent = s.host.hostname || 'KMJ-elite';
       document.getElementById('vLoad').textContent = String(s.host.load1m);
       document.getElementById('vMem').textContent = s.host.memUsedPct + '%';
+      document.getElementById('vDisk').textContent = s.host.diskUsedPct !== null && s.host.diskUsedPct !== undefined ? (s.host.diskUsedPct + '%') : '-';
       document.getElementById('vUp').textContent = fmtUptime(s.host.uptimeMin);
+    }
+    if (s.briefing) {
+      document.getElementById('hudHeadline').textContent = s.briefing.headline || 'All systems nominal';
+      const dot = document.getElementById('hudDot');
+      dot.className = 'dot' + (s.briefing.health === 'alert' ? ' alert' : s.briefing.health === 'attention' ? ' attention' : '');
+      const al = document.getElementById('hudAlert');
+      if (s.briefing.alerts && s.briefing.alerts.length) {
+        al.textContent = 'Alert: ' + s.briefing.alerts.map(a => a.message).join(' · ');
+        al.classList.remove('hidden');
+      } else {
+        al.classList.add('hidden');
+      }
     }
     const badge = document.getElementById('navBadge');
     badge.textContent = s.approvals.length;
@@ -655,7 +719,7 @@ document.getElementById('intentForm').onsubmit = async e => {
   } catch(err){ showToast(err.message, true); }
 };
 
-// Hinglish Voice Mic (Web Speech API)
+// Hinglish Voice Mic + Continuous Hands-Free Jarvis Voice Mode
 const micBtn = document.getElementById('micBtn');
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SpeechRec) { micBtn.style.display = 'none'; }
@@ -667,6 +731,98 @@ else {
   rec.onresult = e => { const t = e.results?.[0]?.[0]?.transcript || ''; if (t) { document.getElementById('msgInput').value = t; sendChat(t); } };
   micBtn.onclick = () => { try { rec.start(); } catch {} };
 }
+
+document.getElementById('briefMeBtn').onclick = async () => {
+  showToast('Fetching live briefing...');
+  try {
+    const b = await api('/api/briefing');
+    addMsg(b.summary, '');
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(b.summary).replace(/[•]/g, '').slice(0, 320));
+      u.lang = 'hi-IN';
+      window.speechSynthesis.speak(u);
+    }
+    refresh();
+  } catch (e) { if (e.message !== 'AUTH') showToast(e.message, true); }
+};
+
+const jvModal = document.getElementById('jarvisModal');
+const jvStatus = document.getElementById('jvStatus');
+const jvText = document.getElementById('jvText');
+let jvActive = false;
+let jvRec = null;
+
+function setJvState(mode, label, text) {
+  jvModal.classList.remove('listening', 'thinking', 'speaking');
+  if (mode) jvModal.classList.add(mode);
+  if (label) jvStatus.textContent = label;
+  if (text !== undefined) jvText.textContent = text;
+}
+
+function jvSpeakAndLoop(text) {
+  if (!jvActive) return;
+  if (!('speechSynthesis' in window)) {
+    setJvState('', 'READY', text);
+    return;
+  }
+  setJvState('speaking', 'KRISTI SPEAKING...', text);
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(String(text).replace(/[•*]/g, '').slice(0, 320));
+  u.lang = 'hi-IN';
+  u.onend = () => { if (jvActive) setTimeout(startJvListen, 350); };
+  u.onerror = () => { if (jvActive) setJvState('', 'TAP ORB TO SPEAK'); };
+  window.speechSynthesis.speak(u);
+}
+
+function startJvListen() {
+  if (!jvActive) return;
+  if (!SpeechRec) {
+    setJvState('', 'VOICE MIC NOT SUPPORTED', 'Is browser mein mic API available nahi hai. Chrome Android use karein.');
+    return;
+  }
+  try {
+    if (jvRec) { try { jvRec.abort(); } catch {} }
+    jvRec = new SpeechRec();
+    jvRec.lang = 'hi-IN';
+    jvRec.interimResults = false;
+    jvRec.onstart = () => setJvState('listening', 'LISTENING... BOLIYE');
+    jvRec.onerror = () => { if (jvActive) setJvState('', 'TAP ORB TO SPEAK'); };
+    jvRec.onresult = async e => {
+      const spoken = e.results?.[0]?.[0]?.transcript || '';
+      if (!spoken || !jvActive) return;
+      setJvState('thinking', 'KRISTI THINKING...', '"' + spoken + '"');
+      const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
+      addMsg(spoken, 'me');
+      try {
+        const r = await api('/api/chat', { text: spoken, history: recentHistory });
+        const out = r.reply || r.text || r.message || 'Done.';
+        addMsg(out, '');
+        refresh();
+        jvSpeakAndLoop(out);
+      } catch (err) {
+        setJvState('', 'ERROR', err.message);
+      }
+    };
+    jvRec.start();
+  } catch {
+    setJvState('', 'TAP ORB TO SPEAK');
+  }
+}
+
+document.getElementById('jarvisVoiceBtn').onclick = () => {
+  jvActive = true;
+  jvModal.classList.remove('hidden');
+  startJvListen();
+};
+document.getElementById('jvOrbBtn').onclick = () => { if (jvActive) startJvListen(); };
+document.getElementById('jvListenBtn').onclick = () => { if (jvActive) startJvListen(); };
+document.getElementById('jvCloseBtn').onclick = () => {
+  jvActive = false;
+  try { jvRec?.abort(); } catch {}
+  try { window.speechSynthesis?.cancel(); } catch {}
+  jvModal.classList.add('hidden');
+};
 
 renderChat();
 refresh();
@@ -690,7 +846,7 @@ async function readJson(req, limit = 8192) {
   return raw ? JSON.parse(raw) : {}
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -755,12 +911,22 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories WHERE superseded_by IS NULL ORDER BY id DESC LIMIT 15'
           ).all() : []
           const intents = memory ? memory.listIntents(20) : []
+          const briefing = await collectLiveBriefing({
+            queue,
+            gate,
+            memory,
+            remote: currentRemote(),
+            hostVitals,
+            siteProbe: watchdog?.lastSite || null,
+            alerts: watchdog?.activeAlerts || [],
+          })
           sendJson(res, 200, {
             jobs,
             approvals,
             receipts,
             memories,
             intents,
+            briefing,
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
@@ -769,9 +935,30 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           })
           return
         }
+        if (req.method === 'GET' && url.pathname === '/api/briefing') {
+          const siteProbe = await probeSite('https://kmjtechno.com')
+          if (watchdog) watchdog.lastSite = siteProbe
+          const briefing = await collectLiveBriefing({
+            queue,
+            gate,
+            memory,
+            remote: currentRemote(),
+            hostVitals,
+            siteProbe,
+            alerts: watchdog?.activeAlerts || [],
+          })
+          sendJson(res, 200, briefing)
+          return
+        }
         if (req.method === 'POST' && url.pathname === '/api/chat') {
           const body = await readJson(req)
           const remote = currentRemote()
+          const jarvisDeps = { queue, gate, memory, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const instant = await tryJarvisInstantAction(body.text, jarvisDeps)
+          if (instant) {
+            sendJson(res, 200, { mode: 'jarvis', route: instant.route, reply: instant.reply })
+            return
+          }
           const routed = routeOwnerMessage(body.text, { queue, remote, memory, gate, registry, heartbeat })
           if (!routed.llmRequired) {
             sendJson(res, 200, { mode: 'deterministic', route: routed.route, reply: routed.text })
@@ -786,6 +973,10 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             gate,
             context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
           })
+          if (planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
+            const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, jarvisDeps)
+            if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
+          }
           sendJson(res, 200, { mode: 'planner', ...planned })
           return
         }
