@@ -1,7 +1,7 @@
-// Unified Kristi Jarvis v1.0 daemon: Telegram 1-Tap Bot + Groq Whisper Voice + Installable Full-Control Mobile App (PWA).
+// Unified Kristi v1.0 daemon: Full-Control Mobile App (PWA) + Background Mission Worker + Telegram 1-Tap Bot.
 // Configure via protected env file (never commit secrets).
 import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { freemem, homedir, hostname, loadavg, totalmem, uptime } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Missions } from './core.js'
@@ -43,6 +43,18 @@ export function loadConfig(env = process.env) {
   }
 }
 
+export function readHostVitals(tgActive = false) {
+  const total = totalmem() || 1
+  const usedPct = Math.round(((total - freemem()) / total) * 100)
+  return {
+    hostname: hostname(),
+    uptimeMin: Math.floor(uptime() / 60),
+    load1m: Number((loadavg()[0] || 0).toFixed(2)),
+    memUsedPct: usedPct,
+    tgActive: Boolean(tgActive),
+  }
+}
+
 if (import.meta.main) {
   process.umask(0o077)
   const cfg = loadConfig()
@@ -58,25 +70,55 @@ if (import.meta.main) {
   const heartbeat = new Heartbeat(queue.db)
   registerDefaultTools(registry)
 
-  const feed = cfg.mcpToken ? monitor(bridge(cfg.mcpToken)) : null
+  const mcpRead = cfg.mcpToken ? bridge(cfg.mcpToken) : null
+  const feed = mcpRead ? monitor(mcpRead) : null
   const currentRemote = feed ? feed.current : () => null
   const answerFn = createModelFabricAnswerFn({ endpoint: cfg.aiEndpoint, key: cfg.aiKey, groqKey: cfg.groqKey })
   const aiReady = Boolean(answerFn)
+  const tgActive = Boolean(cfg.tgToken && cfg.tgOwnerId)
+
+  // Built-in background mission worker: drains queued mobile/CLI missions every 3s without overlap.
+  let stepping = false
+  const workerTimer = setInterval(async () => {
+    if (stepping) return
+    stepping = true
+    try {
+      await queue.step({
+        answer: answerFn ? async q => ({ text: (await answerFn(q)) || 'No reply' }) : null,
+        read: mcpRead,
+      })
+    } catch {
+      // Errors are recorded directly in the job state by queue.step()
+    } finally {
+      stepping = false
+    }
+  }, 3000)
 
   let server = null
   if (cfg.appToken.length >= 16) {
-    server = createKristiMobileApp({ appToken: cfg.appToken, queue, memory, gate, registry, heartbeat, currentRemote, answerFn, aiReady })
+    server = createKristiMobileApp({
+      appToken: cfg.appToken,
+      queue,
+      memory,
+      gate,
+      registry,
+      heartbeat,
+      currentRemote,
+      answerFn,
+      aiReady,
+      hostVitals: () => readHostVitals(tgActive),
+    })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady}`)
     })
   }
 
   let stopping = false
-  const stop = () => { stopping = true; server?.close(); feed?.close() }
+  const stop = () => { stopping = true; clearInterval(workerTimer); server?.close(); feed?.close() }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 
-  if (cfg.tgToken && cfg.tgOwnerId) {
+  if (tgActive) {
     const bot = new TelegramJarvis({ botToken: cfg.tgToken, ownerChatId: cfg.tgOwnerId, groqApiKey: cfg.groqKey || null })
     console.log('KRISTI_TELEGRAM_DAEMON=STARTED')
     while (!stopping) {

@@ -7,7 +7,7 @@ import { ApprovalGate, TIERS } from './governance.js'
 import { ToolRegistry, Heartbeat } from './router.js'
 import { planWithModelFabric, localFallbackReply, createModelFabricAnswerFn } from './planner.js'
 import { createKristiMobileApp } from './mobile-app.js'
-import { registerDefaultTools } from './telegram-daemon.js'
+import { registerDefaultTools, readHostVitals } from './telegram-daemon.js'
 
 const TEST_HMAC = ['kmj', 'unit', 'hmac', '0123456789abcdef'].join('-')
 
@@ -31,7 +31,7 @@ test('planner: graceful Hinglish localFallbackReply and 429 single-shot retry fa
   assert.equal(out.reply, 'Failover OK')
 })
 
-test('mobile-app: serves 4-tab UI, supports missions, proposals, memory, greetings, and 1-tap approval', async () => {
+test('mobile-app: serves 4-tab UI, host vitals, mission execution, proposals, memory, greetings, and 1-tap approval', async () => {
   const q = new Missions(':memory:')
   const mem = new JarvisMemory(q.db)
   const gate = new ApprovalGate(q.db, TEST_HMAC)
@@ -41,7 +41,10 @@ test('mobile-app: serves 4-tab UI, supports missions, proposals, memory, greetin
 
   const prop = gate.propose({ tier: TIERS.C, action: 'prod.activate', target: 'kmj-main-platform@c65aa24d' })
   const access = ['kmj', 'test', 'pwa', '0123456789abcdef'].join('-')
-  const server = createKristiMobileApp({ appToken: access, queue: q, memory: mem, gate, registry: reg, heartbeat: hb })
+  const server = createKristiMobileApp({
+    appToken: access, queue: q, memory: mem, gate, registry: reg, heartbeat: hb,
+    hostVitals: () => readHostVitals(false),
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = `http://127.0.0.1:${server.address().port}`
@@ -50,6 +53,7 @@ test('mobile-app: serves 4-tab UI, supports missions, proposals, memory, greetin
     const html = await (await fetch(base + '/')).text()
     assert.ok(html.includes('tab-control'))
     assert.ok(html.includes('tab-memory'))
+    assert.equal((await fetch(base + '/icon.png')).status, 200)
     assert.equal((await fetch(base + '/api/state')).status, 401)
 
     const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` }
@@ -57,6 +61,7 @@ test('mobile-app: serves 4-tab UI, supports missions, proposals, memory, greetin
     assert.equal(state.approvals.length, 1)
     assert.ok(Array.isArray(state.receipts))
     assert.ok(Array.isArray(state.memories))
+    assert.equal(typeof state.host.memUsedPct, 'number')
 
     const greet = await (await fetch(base + '/api/chat', {
       method: 'POST', headers: auth, body: JSON.stringify({ text: 'Hi' }),
@@ -67,6 +72,9 @@ test('mobile-app: serves 4-tab UI, supports missions, proposals, memory, greetin
       method: 'POST', headers: auth, body: JSON.stringify({ input: 'status' }),
     })).json()
     assert.equal(added.ok, true)
+    await q.step({})
+    const state2 = await (await fetch(base + '/api/state', { headers: auth })).json()
+    assert.equal(state2.jobs[0].state, 'done')
 
     const proposed = await (await fetch(base + '/api/propose', {
       method: 'POST', headers: auth, body: JSON.stringify({ tier: 'C', action: 'service.restart', target: 'kmj-kristi-jarvis.service' }),

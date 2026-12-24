@@ -1,5 +1,5 @@
 // Zero-dependency installable Full-Control Mobile App (PWA) for Kristi (KMJ TECHNO Branded).
-// 4-Tab Native Mobile UI: Chat + Voice Mic/TTS, Control Center, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
+// 4-Tab Native Mobile UI: Chat + Voice Mic/TTS + Persistent History, Control Center + Live Vitals, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
 import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,7 +38,7 @@ const MANIFEST_JSON = JSON.stringify({
 })
 
 const SERVICE_WORKER_JS = `
-const CACHE = 'kristi-pwa-v5';
+const CACHE = 'kristi-pwa-v6';
 const SHELL = ['/', '/manifest.json', '/icon.png', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -87,6 +87,10 @@ main{max-width:640px;margin:0 auto;padding:14px 14px 148px;display:flex;flex-dir
 .kpi{background:rgba(17,26,41,.92);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
 .kpi strong{display:block;font-size:18px;color:var(--accent);line-height:1.2}
 .kpi span{font-size:11px;color:var(--mute)}
+.vitals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vital{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+.vital strong{display:block;font-size:14px;color:var(--ink)}
+.vital span{font-size:11px;color:var(--mute)}
 h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
 .approval{border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);border-radius:12px;padding:12px;margin-bottom:10px}
 .approval:last-child{margin-bottom:0}
@@ -122,7 +126,7 @@ nav.tabs button span.ic{font-size:18px;line-height:1}
 .pill-cnt{background:var(--amber);color:#080d16;border-radius:999px;padding:0 5px;font-size:10px;margin-left:3px}
 .hidden{display:none !important}
 .stack{display:flex;flex-direction:column;gap:8px}
-small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
+small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-break:break-word}
 </style>
 </head>
 <body>
@@ -159,11 +163,9 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
       <button class="btn-chip" data-q="pc dikhao">Fleet</button>
       <button class="btn-chip" data-q="rukawat">Blockers</button>
       <button class="btn-chip" data-q="/pending">Pending</button>
-      <button class="btn-chip" data-q="help">Help</button>
+      <button class="btn-chip" id="clearChatBtn">Clear</button>
     </div>
-    <div class="card chat-box" id="chatLog">
-      <div class="msg">Namaste! Main Kristi hoon. Niche Hinglish/English mein type ya Mic dabakar bolo, ya niche ke tabs se full Control Center chalao.</div>
-    </div>
+    <div class="card chat-box" id="chatLog"></div>
   </section>
 
   <!-- TAB 2: CONTROL CENTER -->
@@ -171,8 +173,17 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
     <div class="kpis">
       <div class="kpi"><strong id="kDone">0</strong><span>Done</span></div>
       <div class="kpi"><strong id="kPend">0</strong><span>Approvals</span></div>
-      <div class="kpi"><strong id="kDev">-</strong><span>Devices</span></div>
-      <div class="kpi"><strong id="kAi">Local</strong><span>AI Route</span></div>
+      <div class="kpi"><strong id="kDev">Online</strong><span>Fleet</span></div>
+      <div class="kpi"><strong id="kAi">Cloud</strong><span>AI Route</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Live Host Vitals <span id="vHost" class="badge">KMJ-elite</span></h2>
+      <div class="vitals">
+        <div class="vital"><strong id="vLoad">-</strong><span>CPU Load</span></div>
+        <div class="vital"><strong id="vMem">-</strong><span>RAM Used</span></div>
+        <div class="vital"><strong id="vUp">-</strong><span>Uptime</span></div>
+      </div>
     </div>
 
     <div class="card">
@@ -257,6 +268,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
 let ACCESS = localStorage.getItem('kristi_token') || '';
 let VOICE_OUT = localStorage.getItem('kristi_tts') === '1';
 let deferredInstall = null;
+const CHAT_KEY = 'kristi_chat_v1';
+const WELCOME = 'Namaste! Main Kristi hoon. Niche Hinglish/English mein type ya Mic dabakar bolo, ya niche ke tabs se full Control Center chalao.';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
@@ -300,14 +313,32 @@ async function api(path, body) {
   return data;
 }
 
-function addMsg(text, cls) {
+function loadHistory() {
+  try { const arr = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]'); return Array.isArray(arr) ? arr : []; } catch { return []; }
+}
+function saveHistory(arr) {
+  try { localStorage.setItem(CHAT_KEY, JSON.stringify(arr.slice(-40))); } catch {}
+}
+function renderChat() {
   const log = document.getElementById('chatLog');
-  const d = document.createElement('div');
-  d.className = 'msg' + (cls ? ' ' + cls : '');
-  d.textContent = text;
-  log.appendChild(d);
+  log.innerHTML = '';
+  const hist = loadHistory();
+  const items = hist.length ? hist : [{ text: WELCOME, cls: '' }];
+  for (const m of items) {
+    const d = document.createElement('div');
+    d.className = 'msg' + (m.cls ? ' ' + m.cls : '');
+    d.textContent = m.text;
+    log.appendChild(d);
+  }
+}
+function addMsg(text, cls) {
+  const hist = loadHistory();
+  hist.push({ text: String(text), cls: cls || '' });
+  saveHistory(hist);
+  renderChat();
   window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
 }
+document.getElementById('clearChatBtn').onclick = () => { localStorage.removeItem(CHAT_KEY); renderChat(); };
 
 function switchTab(name) {
   ['chat','control','approvals','memory'].forEach(t => {
@@ -318,13 +349,25 @@ function switchTab(name) {
 }
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
+function fmtUptime(mins) {
+  if (!Number.isFinite(mins)) return '-';
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+  return d ? (d + 'd ' + h + 'h') : (h ? (h + 'h ' + m + 'm') : (m + 'm'));
+}
+
 async function refresh() {
   try {
     const s = await api('/api/state');
     document.getElementById('kDone').textContent = s.jobs.filter(j => j.state === 'done').length;
     document.getElementById('kPend').textContent = s.approvals.length;
-    document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Local';
+    document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Online';
     document.getElementById('kAi').textContent = s.aiReady ? 'Cloud' : 'Local';
+    if (s.host) {
+      document.getElementById('vHost').textContent = s.host.hostname || 'KMJ-elite';
+      document.getElementById('vLoad').textContent = String(s.host.load1m);
+      document.getElementById('vMem').textContent = s.host.memUsedPct + '%';
+      document.getElementById('vUp').textContent = fmtUptime(s.host.uptimeMin);
+    }
     const badge = document.getElementById('navBadge');
     badge.textContent = s.approvals.length;
     badge.classList.toggle('hidden', !s.approvals.length);
@@ -358,7 +401,8 @@ async function refresh() {
       for (const j of s.jobs.slice(0, 15)) {
         const row = document.createElement('div'); row.className = 'row';
         const left = document.createElement('div');
-        left.innerHTML = '<span>' + esc(j.id.slice(0, 18)) + '</span><small class="sub">attempt ' + esc(j.attempt) + '</small>';
+        const preview = j.result ? String(j.result).slice(0, 120) : ('attempt ' + j.attempt);
+        left.innerHTML = '<span>' + esc(j.id.slice(0, 18)) + '</span><small class="sub">' + esc(preview) + '</small>';
         const right = document.createElement('div'); right.style.display = 'flex'; right.style.gap = '6px'; right.style.alignItems = 'center';
         const st = document.createElement('span'); st.className = 'st-' + j.state; st.textContent = j.state;
         right.append(st);
@@ -443,8 +487,9 @@ else {
   micBtn.onclick = () => { try { rec.start(); } catch {} };
 }
 
+renderChat();
 refresh();
-setInterval(refresh, 15000);
+setInterval(refresh, 10000);
 </script>
 </body>
 </html>`
@@ -464,7 +509,7 @@ async function readJson(req, limit = 8192) {
   return raw ? JSON.parse(raw) : {}
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -505,6 +550,9 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       }
       try {
         if (req.method === 'GET' && url.pathname === '/api/state') {
+          const jobs = queue.db.prepare(
+            'SELECT id, state, attempt, substr(result, 1, 200) AS result FROM jobs ORDER BY rowid DESC LIMIT 20'
+          ).all()
           const approvals = gate ? gate.db.prepare(
             "SELECT id, tier, action, target, target_hash, payload_hash, diff_summary, expires_ms FROM pending_approvals WHERE status='pending' AND expires_ms > ? ORDER BY created_ms DESC LIMIT 20"
           ).all(Date.now()).map(r => ({
@@ -518,11 +566,12 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories ORDER BY id DESC LIMIT 15'
           ).all() : []
           sendJson(res, 200, {
-            jobs: queue.list(),
+            jobs,
             approvals,
             receipts,
             memories,
             remote: currentRemote(),
+            host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             ts: Date.now(),
           })
