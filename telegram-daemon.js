@@ -1,0 +1,92 @@
+// Unified Kristi Jarvis v1.0 daemon: Telegram 1-Tap Bot + Groq Whisper Voice + Installable Mobile App (PWA).
+// Configure via protected env file (never commit secrets).
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { Missions } from './core.js'
+import { JarvisMemory } from './memory.js'
+import { ApprovalGate } from './governance.js'
+import { ToolRegistry, Heartbeat } from './router.js'
+import { TelegramJarvis } from './telegram.js'
+import { createKristiMobileApp } from './pwa.js'
+import { codingAnswer } from './native.js'
+import { bridge } from './adapters.js'
+import { monitor } from './monitor.js'
+
+export function registerDefaultTools(registry) {
+  const defaults = [
+    { name: 'fleet.status', tier: 'A', description: 'Read CodeBridge fleet online status and queue counts', keywords: 'fleet devices pc online queue status' },
+    { name: 'platform.business', tier: 'A', description: 'Read Main Platform revenue, orders, and license counts', keywords: 'vyapar kamai revenue orders licenses business' },
+    { name: 'code.worktree_fix', tier: 'B', description: 'Create isolated git worktree fix and run tests', keywords: 'bug fix code patch test pr worktree' },
+    { name: 'pr.merge', tier: 'C', description: 'Merge a green verified GitHub pull request', keywords: 'pr merge github ci release' },
+    { name: 'service.restart', tier: 'C', description: 'Restart an allowlisted KMJ systemd service', keywords: 'restart service daemon health' },
+    { name: 'prod.activate', tier: 'C', description: 'Activate a pre-approved Main Platform release', keywords: 'deploy production activate release' },
+    { name: 'mail.send_reply', tier: 'C', description: 'Send a drafted customer email reply', keywords: 'email mail reply send customer support' },
+  ]
+  for (const t of defaults) registry.register(t)
+}
+
+export function loadConfig(env = process.env) {
+  return {
+    home: env.KRISTI_HOME || join(homedir(), '.kmj-kristi'),
+    approvalSecret: env.KRISTI_APPROVAL_SECRET || '',
+    appToken: env.KRISTI_APP_TOKEN || '',
+    appPort: Number(env.KRISTI_APP_PORT || 18744),
+    appHost: env.KRISTI_APP_HOST || '127.0.0.1',
+    tgToken: env.TELEGRAM_BOT_TOKEN || '',
+    tgOwnerId: env.TELEGRAM_OWNER_CHAT_ID || '',
+    groqKey: env.GROQ_API_KEY || '',
+    mcpToken: env.KRISTI_MCP_TOKEN || '',
+  }
+}
+
+if (import.meta.main) {
+  process.umask(0o077)
+  const cfg = loadConfig()
+  if (cfg.approvalSecret.length < 16) {
+    console.error('KRISTI_APPROVAL_SECRET (>=16 chars) is required')
+    process.exit(1)
+  }
+  mkdirSync(cfg.home, { recursive: true, mode: 0o700 })
+  const queue = new Missions(join(cfg.home, 'missions.db'))
+  const memory = new JarvisMemory(queue.db)
+  const gate = new ApprovalGate(queue.db, cfg.approvalSecret)
+  const registry = new ToolRegistry(queue.db)
+  const heartbeat = new Heartbeat(queue.db)
+  registerDefaultTools(registry)
+
+  const feed = cfg.mcpToken ? monitor(bridge(cfg.mcpToken)) : null
+  const currentRemote = feed ? feed.current : () => null
+  const answerFn = queue.guardedAnswer(codingAnswer)
+
+  let server = null
+  if (cfg.appToken.length >= 16) {
+    server = createKristiMobileApp({ appToken: cfg.appToken, queue, memory, gate, registry, heartbeat, currentRemote, answerFn })
+    server.listen(cfg.appPort, cfg.appHost, () => {
+      console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort}`)
+    })
+  }
+
+  let stopping = false
+  const stop = () => { stopping = true; server?.close(); feed?.close() }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
+
+  if (cfg.tgToken && cfg.tgOwnerId) {
+    const bot = new TelegramJarvis({ botToken: cfg.tgToken, ownerChatId: cfg.tgOwnerId, groqApiKey: cfg.groqKey || null })
+    console.log('KRISTI_TELEGRAM_DAEMON=STARTED')
+    while (!stopping) {
+      try {
+        await bot.pollOnce({ queue, remote: currentRemote(), memory, gate, registry, heartbeat })
+      } catch (err) {
+        console.error('TG_POLL_ERR=' + err.message)
+        if (!stopping) await delay(5000)
+      }
+    }
+  } else {
+    console.log('KRISTI_TELEGRAM_DAEMON=STANDBY_NO_TOKEN')
+    while (!stopping) await delay(2000)
+  }
+  queue.db.close()
+}
