@@ -1,0 +1,577 @@
+// Zero-dependency installable Full-Control Mobile App (PWA) for KMJ Kristi Jarvis.
+// 4-Tab Native Mobile UI: Chat + Voice Mic/TTS, Control Center, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
+import { createServer } from 'node:http'
+import { timingSafeEqual } from 'node:crypto'
+import { routeOwnerMessage } from './router.js'
+import { planWithModelFabric } from './planner.js'
+
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#0F172A"/><circle cx="96" cy="96" r="56" fill="none" stroke="#5EEAD4" stroke-width="12"/><circle cx="96" cy="96" r="22" fill="#0D6E6E"/></svg>`
+
+const MANIFEST_JSON = JSON.stringify({
+  name: 'KMJ Kristi · Jarvis',
+  short_name: 'Kristi',
+  description: 'Full-control mobile command center, Hinglish AI chat, and 1-tap approval app for KMJ TECHNO.',
+  start_url: '/',
+  display: 'standalone',
+  background_color: '#0B1120',
+  theme_color: '#0D6E6E',
+  icons: [{ src: '/icon.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' }],
+})
+
+const SERVICE_WORKER_JS = `
+const CACHE = 'kristi-pwa-v3';
+const SHELL = ['/', '/manifest.json', '/icon.svg'];
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});
+self.addEventListener('push', e => {
+  let data = { title: 'KMJ Kristi', body: 'New alert or approval waiting.' };
+  try { if (e.data) data = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(data.title || 'KMJ Kristi', { body: data.body || '', icon: '/icon.svg' }));
+});
+`
+
+const APP_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0D6E6E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Kristi · Jarvis</title>
+<style>
+:root{--bg:#0B1120;--panel:#111827;--panel2:#162033;--line:#1E293B;--ink:#F8FAFC;--mute:#94A3B8;--teal:#14B8A6;--teal-bg:#0D3331;--amber:#F59E0B;--red:#EF4444}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:20;background:rgba(11,17,32,.94);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+header h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
+.hdr-btns{display:flex;gap:6px;align-items:center}
+main{max-width:640px;margin:0 auto;padding:14px 14px 148px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.kpi strong{display:block;font-size:18px;color:var(--teal);line-height:1.2}
+.kpi span{font-size:11px;color:var(--mute)}
+h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
+.approval{border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);border-radius:12px;padding:12px;margin-bottom:10px}
+.approval:last-child{margin-bottom:0}
+.btn-row{display:flex;gap:8px;margin-top:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{border:0;border-radius:10px;padding:10px 12px;font:600 13px inherit;cursor:pointer;transition:opacity .15s}
+button:active{opacity:.78}
+.btn-ok{background:var(--teal);color:#042F2E;flex:1}
+.btn-no{background:#1E293B;color:var(--ink)}
+.btn-warn{background:rgba(245,158,11,.18);color:#FCD34D;border:1px solid rgba(245,158,11,.35)}
+.btn-chip{background:#1E293B;color:var(--ink);font-size:12px;padding:7px 10px;border-radius:999px;white-space:nowrap}
+.btn-chip.on{background:var(--teal-bg);color:#5EEAD4;border:1px solid rgba(20,184,166,.5)}
+.btn-mic{background:#1E293B;color:var(--teal);padding:10px 12px;border-radius:12px;flex:0}
+.btn-mic.rec{background:var(--red);color:#fff}
+.chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chat-box{display:flex;flex-direction:column;gap:8px;min-height:220px}
+.msg{padding:10px 13px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;max-width:92%;align-self:flex-start;font-size:14px}
+.msg.me{background:var(--teal-bg);border-color:rgba(20,184,166,.4);align-self:flex-end}
+.msg.err{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4);color:#FCA5A5}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.row:last-child{border-bottom:0}
+.badge{font-size:11px;padding:2px 7px;border-radius:999px;background:#1E293B;color:var(--mute)}
+.st-done,.st-approved,.st-auto_approved{color:var(--teal)}.st-blocked,.st-failed,.st-rejected{color:var(--red)}.st-queued,.st-running{color:var(--amber)}
+.composer{position:fixed;bottom:60px;left:0;right:0;z-index:15;background:rgba(11,17,32,.96);border-top:1px solid var(--line);padding:8px 12px}
+.composer form{max-width:640px;margin:0 auto;display:flex;gap:7px}
+input,select,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0}
+.composer input{flex:1}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:60px;background:rgba(11,17,32,.98);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{background:none;color:var(--mute);border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;padding:4px}
+nav.tabs button.active{color:var(--teal)}
+nav.tabs button span.ic{font-size:18px;line-height:1}
+.pill-cnt{background:var(--amber);color:#0B1120;border-radius:999px;padding:0 5px;font-size:10px;margin-left:3px}
+.hidden{display:none !important}
+.stack{display:flex;flex-direction:column;gap:8px}
+small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot"></span>Kristi Jarvis</h1>
+  <div class="hdr-btns">
+    <button class="btn-chip hidden" id="installBtn">Install</button>
+    <button class="btn-chip" id="ttsBtn" title="Speak replies">Voice</button>
+    <button class="btn-chip" id="syncBtn">Sync</button>
+    <button class="btn-chip" id="muteBtn">Mute</button>
+  </div>
+</header>
+
+<main>
+  <section id="authCard" class="card hidden">
+    <h2>Owner Access Key</h2>
+    <form id="authForm" style="display:flex;gap:8px">
+      <input id="tokInput" type="password" placeholder="Paste Kristi app access key" required>
+      <button class="btn-ok" type="submit" style="flex:0">Unlock</button>
+    </form>
+  </section>
+
+  <!-- TAB 1: CHAT + VOICE -->
+  <section id="tab-chat" class="stack">
+    <div class="chips">
+      <button class="btn-chip" data-q="kaam batao">Kaam Batao</button>
+      <button class="btn-chip" data-q="vyapar">Vyapar</button>
+      <button class="btn-chip" data-q="pc dikhao">Fleet</button>
+      <button class="btn-chip" data-q="rukawat">Blockers</button>
+      <button class="btn-chip" data-q="/pending">Pending</button>
+      <button class="btn-chip" data-q="help">Help</button>
+    </div>
+    <div class="card chat-box" id="chatLog">
+      <div class="msg">Namaste! Main Kristi Jarvis hoon. Niche Hinglish/English mein type ya Mic dabakar bolo, ya niche ke tabs se full Control Center chalao.</div>
+    </div>
+  </section>
+
+  <!-- TAB 2: CONTROL CENTER -->
+  <section id="tab-control" class="stack hidden">
+    <div class="kpis">
+      <div class="kpi"><strong id="kDone">0</strong><span>Done</span></div>
+      <div class="kpi"><strong id="kPend">0</strong><span>Approvals</span></div>
+      <div class="kpi"><strong id="kDev">-</strong><span>Devices</span></div>
+      <div class="kpi"><strong id="kAi">Local</strong><span>AI Route</span></div>
+    </div>
+
+    <div class="card">
+      <h2>1-Tap Ecosystem Controls</h2>
+      <div class="grid2">
+        <button class="btn-no" id="actFleet">Queue Fleet Check</button>
+        <button class="btn-no" id="actStatus">Queue Status Check</button>
+        <button class="btn-warn" id="actRestart">Propose Service Restart</button>
+        <button class="btn-warn" id="actDeploy">Propose Prod Activate</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Launch Custom Mission</h2>
+      <form id="missionForm" class="stack">
+        <input id="missionInput" placeholder="e.g. status | fleet.read_queue | ask explain today status" required>
+        <button class="btn-ok" type="submit">Add to Mission Queue</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Missions & Jobs</h2>
+      <div id="jobs"><span style="color:var(--mute)">No jobs yet.</span></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: APPROVALS & RECEIPTS -->
+  <section id="tab-approvals" class="stack hidden">
+    <div class="card">
+      <h2>Pending 1-Tap Approvals</h2>
+      <div id="approvals"><span style="color:var(--mute)">No pending approvals.</span></div>
+    </div>
+    <div class="card">
+      <h2>Immutable Audit Receipts</h2>
+      <div id="receipts"><span style="color:var(--mute)">No receipts yet.</span></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: MEMORY (FTS5) -->
+  <section id="tab-memory" class="stack hidden">
+    <div class="card">
+      <h2>Search Jarvis Memory (FTS5)</h2>
+      <form id="memSearchForm" style="display:flex;gap:8px">
+        <input id="memQuery" placeholder="Search saved facts, rules, notes...">
+        <button class="btn-ok" type="submit" style="flex:0">Search</button>
+      </form>
+      <div id="memHits" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Save Trusted Owner Memory</h2>
+      <form id="memSaveForm" class="stack">
+        <input id="memTitle" placeholder="Title (e.g. Deploy Rule)" required>
+        <textarea id="memBody" rows="2" placeholder="Rule, preference, or fact Kristi should remember..." required></textarea>
+        <button class="btn-ok" type="submit">Save to SQLite Memory</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Recent Memories</h2>
+      <div id="memList"><span style="color:var(--mute)">No memories saved yet.</span></div>
+    </div>
+  </section>
+</main>
+
+<div class="composer" id="composerBar">
+  <form id="chatForm">
+    <button type="button" class="btn-mic" id="micBtn" title="Speak Hinglish">Mic</button>
+    <input id="msgInput" placeholder="Kristi se kuch bhi poocho (Hinglish/English)..." autocomplete="off">
+    <button class="btn-ok" type="submit" style="flex:0">Send</button>
+  </form>
+</div>
+
+<nav class="tabs">
+  <button class="active" data-tab="chat"><span class="ic">&#128172;</span><span>Chat</span></button>
+  <button data-tab="control"><span class="ic">&#9889;</span><span>Control</span></button>
+  <button data-tab="approvals"><span class="ic">&#128737;</span><span>Approve<span id="navBadge" class="pill-cnt hidden">0</span></span></button>
+  <button data-tab="memory"><span class="ic">&#129504;</span><span>Memory</span></button>
+</nav>
+
+<script>
+let ACCESS = localStorage.getItem('kristi_token') || '';
+let VOICE_OUT = localStorage.getItem('kristi_tts') === '1';
+let deferredInstall = null;
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
+const installBtn = document.getElementById('installBtn');
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  installBtn.classList.remove('hidden');
+});
+installBtn.onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice.catch(()=>{});
+  deferredInstall = null;
+  installBtn.classList.add('hidden');
+};
+
+const ttsBtn = document.getElementById('ttsBtn');
+function syncTtsBtn() { ttsBtn.classList.toggle('on', VOICE_OUT); }
+syncTtsBtn();
+ttsBtn.onclick = () => { VOICE_OUT = !VOICE_OUT; localStorage.setItem('kristi_tts', VOICE_OUT ? '1' : '0'); syncTtsBtn(); };
+function speakText(text) {
+  if (!VOICE_OUT || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text).slice(0, 300));
+    u.lang = 'hi-IN';
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+const hdrs = () => ({ 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ACCESS });
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: 'POST', headers: hdrs(), body: JSON.stringify(body) } : { headers: hdrs() });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { document.getElementById('authCard').classList.remove('hidden'); throw Error('AUTH'); }
+  document.getElementById('authCard').classList.add('hidden');
+  if (!res.ok) throw Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+function addMsg(text, cls) {
+  const log = document.getElementById('chatLog');
+  const d = document.createElement('div');
+  d.className = 'msg' + (cls ? ' ' + cls : '');
+  d.textContent = text;
+  log.appendChild(d);
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+function switchTab(name) {
+  ['chat','control','approvals','memory'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  document.getElementById('composerBar').classList.toggle('hidden', name !== 'chat');
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+async function refresh() {
+  try {
+    const s = await api('/api/state');
+    document.getElementById('kDone').textContent = s.jobs.filter(j => j.state === 'done').length;
+    document.getElementById('kPend').textContent = s.approvals.length;
+    document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Local';
+    document.getElementById('kAi').textContent = s.aiReady ? 'Cloud' : 'Local';
+    const badge = document.getElementById('navBadge');
+    badge.textContent = s.approvals.length;
+    badge.classList.toggle('hidden', !s.approvals.length);
+
+    const ap = document.getElementById('approvals');
+    if (!s.approvals.length) {
+      ap.innerHTML = '<span style="color:var(--mute)">No pending approvals.</span>';
+    } else {
+      ap.innerHTML = '';
+      for (const a of s.approvals) {
+        const box = document.createElement('div');
+        box.className = 'approval';
+        box.innerHTML = '<strong>Tier ' + esc(a.tier) + ' · ' + esc(a.action) + '</strong><small class="sub">' + esc(a.target) + (a.diff_summary ? ' — ' + esc(a.diff_summary) : '') + '</small>';
+        const row = document.createElement('div'); row.className = 'btn-row';
+        const ok = document.createElement('button'); ok.className = 'btn-ok'; ok.textContent = '1-Tap Approve';
+        ok.onclick = async () => { try { const r = await api('/api/approve', { id: a.id, sig: a.sig }); addMsg(r.message, ''); refresh(); } catch(e){ addMsg(e.message, 'err'); } };
+        const no = document.createElement('button'); no.className = 'btn-no'; no.textContent = 'Reject';
+        no.onclick = async () => { try { const r = await api('/api/reject', { id: a.id }); addMsg(r.message, ''); refresh(); } catch(e){ addMsg(e.message, 'err'); } };
+        row.append(ok, no); box.append(row); ap.append(box);
+      }
+    }
+
+    const rc = document.getElementById('receipts');
+    rc.innerHTML = (s.receipts || []).map(r => '<div class="row"><div><strong>' + esc(r.action) + '</strong><small class="sub">' + esc(r.target) + '</small></div><span class="st-' + esc(r.status) + '">' + esc(r.status) + '</span></div>').join('') || '<span style="color:var(--mute)">No receipts yet.</span>';
+
+    const jb = document.getElementById('jobs');
+    if (!s.jobs.length) {
+      jb.innerHTML = '<span style="color:var(--mute)">No jobs yet.</span>';
+    } else {
+      jb.innerHTML = '';
+      for (const j of s.jobs.slice(0, 15)) {
+        const row = document.createElement('div'); row.className = 'row';
+        const left = document.createElement('div');
+        left.innerHTML = '<span>' + esc(j.id.slice(0, 18)) + '</span><small class="sub">attempt ' + esc(j.attempt) + '</small>';
+        const right = document.createElement('div'); right.style.display = 'flex'; right.style.gap = '6px'; right.style.alignItems = 'center';
+        const st = document.createElement('span'); st.className = 'st-' + j.state; st.textContent = j.state;
+        right.append(st);
+        if (j.state === 'blocked' || j.state === 'failed') {
+          const rb = document.createElement('button'); rb.className = 'btn-chip'; rb.textContent = 'Resume';
+          rb.onclick = async () => { await api('/api/mission/resume', { id: j.id }); refresh(); };
+          right.append(rb);
+        }
+        row.append(left, right); jb.append(row);
+      }
+    }
+
+    const ml = document.getElementById('memList');
+    ml.innerHTML = (s.memories || []).map(m => '<div class="row"><div><strong>' + esc(m.title) + '</strong><small class="sub">' + esc(m.body) + '</small></div><span class="badge">' + esc(m.kind) + '</span></div>').join('') || '<span style="color:var(--mute)">No memories saved yet.</span>';
+  } catch {}
+}
+
+async function sendChat(q) {
+  if (!q.trim()) return;
+  addMsg(q, 'me');
+  try {
+    const r = await api('/api/chat', { text: q });
+    const out = r.reply || r.text || r.message || r.error || 'No response received.';
+    addMsg(out, r.error ? 'err' : '');
+    if (!r.error) speakText(out);
+    if (r.proposal && r.proposal.status === 'pending') {
+      addMsg('Tier ' + r.proposal.tier + ' approval created! Open Approve tab to 1-tap confirm.', '');
+    }
+    refresh();
+  } catch (e) { if (e.message !== 'AUTH') addMsg('Error: ' + e.message, 'err'); }
+}
+
+document.getElementById('authForm').onsubmit = e => { e.preventDefault(); ACCESS = document.getElementById('tokInput').value.trim(); localStorage.setItem('kristi_token', ACCESS); refresh(); };
+document.getElementById('chatForm').onsubmit = e => { e.preventDefault(); const f = document.getElementById('msgInput'); sendChat(f.value); f.value = ''; };
+document.getElementById('syncBtn').onclick = () => refresh();
+document.getElementById('muteBtn').onclick = async () => { try { const r = await api('/api/mute', { minutes: 60 }); addMsg(r.message, ''); } catch(e){ addMsg(e.message, 'err'); } };
+document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
+
+// Control Center actions
+document.getElementById('actFleet').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'fleet.read_queue' }); alert('Queued fleet check: ' + r.id); refresh(); } catch(e){ alert(e.message); } };
+document.getElementById('actStatus').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'status' }); alert('Queued status check: ' + r.id); refresh(); } catch(e){ alert(e.message); } };
+document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kmj-kristi-jarvis.service', diffSummary: 'Owner mobile requested service restart' }); switchTab('approvals'); refresh(); } catch(e){ alert(e.message); } };
+document.getElementById('actDeploy').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'prod.activate', target: 'kmj-main-platform', diffSummary: 'Owner mobile requested guarded release check' }); switchTab('approvals'); refresh(); } catch(e){ alert(e.message); } };
+document.getElementById('missionForm').onsubmit = async e => {
+  e.preventDefault();
+  const inp = document.getElementById('missionInput');
+  try { const r = await api('/api/mission/add', { input: inp.value.trim() }); inp.value = ''; alert('Mission queued: ' + r.id); refresh(); } catch(err){ alert(err.message); }
+};
+
+// Memory FTS5 actions
+document.getElementById('memSearchForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = document.getElementById('memQuery').value.trim();
+  if (!q) return;
+  try {
+    const r = await api('/api/memory', { query: q });
+    document.getElementById('memHits').innerHTML = (r.hits || []).map(h => '<div class="row"><div><strong>' + esc(h.title) + '</strong><small class="sub">' + esc(h.body) + '</small></div></div>').join('') || '<span style="color:var(--mute)">No matching memories.</span>';
+  } catch(err){ alert(err.message); }
+};
+document.getElementById('memSaveForm').onsubmit = async e => {
+  e.preventDefault();
+  const title = document.getElementById('memTitle').value.trim();
+  const body = document.getElementById('memBody').value.trim();
+  try {
+    await api('/api/memory', { title, body, kind: 'semantic' });
+    document.getElementById('memTitle').value = '';
+    document.getElementById('memBody').value = '';
+    refresh();
+  } catch(err){ alert(err.message); }
+};
+
+// Hinglish Voice Mic (Web Speech API)
+const micBtn = document.getElementById('micBtn');
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SpeechRec) { micBtn.style.display = 'none'; }
+else {
+  const rec = new SpeechRec();
+  rec.lang = 'hi-IN'; rec.interimResults = false;
+  rec.onstart = () => { micBtn.classList.add('rec'); micBtn.textContent = '...'; };
+  rec.onend = () => { micBtn.classList.remove('rec'); micBtn.textContent = 'Mic'; };
+  rec.onresult = e => { const t = e.results?.[0]?.[0]?.transcript || ''; if (t) { document.getElementById('msgInput').value = t; sendChat(t); } };
+  micBtn.onclick = () => { try { rec.start(); } catch {} };
+}
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>`
+
+function safeEqualToken(provided, expected) {
+  const a = Buffer.from(String(provided ?? ''), 'utf8')
+  const b = Buffer.from(String(expected ?? ''), 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+async function readJson(req, limit = 8192) {
+  let raw = ''
+  for await (const chunk of req) {
+    raw += chunk.toString('utf8')
+    if (Buffer.byteLength(raw) > limit) throw Error('BODY_TOO_LARGE')
+  }
+  return raw ? JSON.parse(raw) : {}
+}
+
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false }) {
+  if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
+
+  const sendJson = (res, status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(data))
+  }
+
+  return createServer(async (req, res) => {
+    const url = new URL(req.url || '/', 'http://localhost')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+
+    if (req.method === 'GET' && url.pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.end(APP_HTML); return
+    }
+    if (req.method === 'GET' && url.pathname === '/manifest.json') {
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json' })
+      res.end(MANIFEST_JSON); return
+    }
+    if (req.method === 'GET' && url.pathname === '/sw.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' })
+      res.end(SERVICE_WORKER_JS); return
+    }
+    if (req.method === 'GET' && url.pathname === '/icon.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' })
+      res.end(ICON_SVG); return
+    }
+
+    if (url.pathname.startsWith('/api/')) {
+      const auth = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+      if (!safeEqualToken(auth, appToken)) {
+        sendJson(res, 401, { error: 'UNAUTHORIZED' }); return
+      }
+      try {
+        if (req.method === 'GET' && url.pathname === '/api/state') {
+          const approvals = gate ? gate.db.prepare(
+            "SELECT id, tier, action, target, target_hash, payload_hash, diff_summary, expires_ms FROM pending_approvals WHERE status='pending' AND expires_ms > ? ORDER BY created_ms DESC LIMIT 20"
+          ).all(Date.now()).map(r => ({
+            id: r.id, tier: r.tier, action: r.action, target: r.target, diff_summary: r.diff_summary, expires_ms: r.expires_ms,
+            sig: gate.sign(r.id, r.action, r.target_hash, r.payload_hash, r.expires_ms),
+          })) : []
+          const receipts = gate ? gate.db.prepare(
+            'SELECT id, approval_id, tier, action, target, status, ts_ms FROM action_receipts ORDER BY id DESC LIMIT 20'
+          ).all() : []
+          const memories = memory ? memory.db.prepare(
+            'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories ORDER BY id DESC LIMIT 15'
+          ).all() : []
+          sendJson(res, 200, {
+            jobs: queue.list(),
+            approvals,
+            receipts,
+            memories,
+            remote: currentRemote(),
+            aiReady: Boolean(aiReady || typeof answerFn === 'function'),
+            ts: Date.now(),
+          })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/chat') {
+          const body = await readJson(req)
+          const remote = currentRemote()
+          const routed = routeOwnerMessage(body.text, { queue, remote, memory, gate, registry, heartbeat })
+          if (!routed.llmRequired) {
+            sendJson(res, 200, { mode: 'deterministic', route: routed.route, reply: routed.text })
+            return
+          }
+          const planned = await planWithModelFabric({
+            query: routed.query,
+            memories: routed.memories,
+            tools: routed.tools,
+            answerFn,
+            gate,
+            context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+          })
+          sendJson(res, 200, { mode: 'planner', ...planned })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/mission/add') {
+          const body = await readJson(req)
+          const id = queue.add(String(body.input ?? ''))
+          sendJson(res, 200, { ok: true, id })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/mission/resume') {
+          const body = await readJson(req)
+          const changes = queue.resume(String(body.id ?? ''))
+          sendJson(res, 200, { ok: changes > 0, changes })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/propose') {
+          const body = await readJson(req)
+          const proposal = gate.propose({
+            tier: body.tier || 'C',
+            action: String(body.action || 'service.restart'),
+            target: String(body.target || 'ecosystem'),
+            payload: body.payload && typeof body.payload === 'object' ? body.payload : {},
+            diffSummary: String(body.diffSummary || 'Owner mobile action'),
+            origin: 'owner',
+          })
+          sendJson(res, 200, { ok: true, proposal })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/approve') {
+          const body = await readJson(req)
+          const approved = gate.approve(body.id, body.sig ?? body.token, body.currentTargetHash ?? null)
+          sendJson(res, 200, { ok: true, approved, message: `Approved ${approved.action} on ${approved.target}` })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/reject') {
+          const body = await readJson(req)
+          const ok = gate.reject(body.id)
+          sendJson(res, 200, { ok, message: ok ? `Rejected ${body.id}` : 'Approval already closed.' })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/memory') {
+          const body = await readJson(req)
+          if (body.query) {
+            sendJson(res, 200, { hits: memory.recall(body.query, { limit: 8, trustedOnly: true }) })
+          } else {
+            const id = memory.save({ kind: body.kind || 'semantic', title: body.title, body: body.body, origin: 'owner', importance: body.importance ?? 0.7 })
+            sendJson(res, 200, { ok: true, id })
+          }
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/mute') {
+          const body = await readJson(req)
+          const until = heartbeat.mute(body.minutes ?? 60)
+          sendJson(res, 200, { ok: true, until, message: `Non-P0 alerts muted for ${body.minutes ?? 60} min.` })
+          return
+        }
+      } catch (err) {
+        sendJson(res, 400, { error: err.message })
+        return
+      }
+    }
+
+    res.writeHead(404); res.end('Not found')
+  })
+}

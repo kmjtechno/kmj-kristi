@@ -1,4 +1,4 @@
-// Unified Kristi Jarvis v1.0 daemon: Telegram 1-Tap Bot + Groq Whisper Voice + Installable Mobile App (PWA).
+// Unified Kristi Jarvis v1.0 daemon: Telegram 1-Tap Bot + Groq Whisper Voice + Installable Full-Control Mobile App (PWA).
 // Configure via protected env file (never commit secrets).
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -9,8 +9,8 @@ import { JarvisMemory } from './memory.js'
 import { ApprovalGate } from './governance.js'
 import { ToolRegistry, Heartbeat } from './router.js'
 import { TelegramJarvis } from './telegram.js'
-import { createKristiMobileApp } from './pwa.js'
-import { codingAnswer } from './native.js'
+import { createKristiMobileApp } from './mobile-app.js'
+import { createModelFabricAnswerFn } from './planner.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -37,6 +37,8 @@ export function loadConfig(env = process.env) {
     tgToken: env.TELEGRAM_BOT_TOKEN || '',
     tgOwnerId: env.TELEGRAM_OWNER_CHAT_ID || '',
     groqKey: env.GROQ_API_KEY || '',
+    aiKey: env.KRISTI_AI_KEY || '',
+    aiEndpoint: env.KRISTI_AI_ENDPOINT || 'https://kmjtechno.com/api/internal/modelfabric/v1/chat/completions',
     mcpToken: env.KRISTI_MCP_TOKEN || '',
   }
 }
@@ -58,13 +60,14 @@ if (import.meta.main) {
 
   const feed = cfg.mcpToken ? monitor(bridge(cfg.mcpToken)) : null
   const currentRemote = feed ? feed.current : () => null
-  const answerFn = queue.guardedAnswer(codingAnswer)
+  const answerFn = createModelFabricAnswerFn({ endpoint: cfg.aiEndpoint, key: cfg.aiKey, groqKey: cfg.groqKey })
+  const aiReady = Boolean(answerFn)
 
   let server = null
   if (cfg.appToken.length >= 16) {
-    server = createKristiMobileApp({ appToken: cfg.appToken, queue, memory, gate, registry, heartbeat, currentRemote, answerFn })
+    server = createKristiMobileApp({ appToken: cfg.appToken, queue, memory, gate, registry, heartbeat, currentRemote, answerFn, aiReady })
     server.listen(cfg.appPort, cfg.appHost, () => {
-      console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort}`)
+      console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady}`)
     })
   }
 

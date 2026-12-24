@@ -9,6 +9,9 @@ const STATIC_SYSTEM_PREFIX = [
   'Respond in strict JSON: {"reply":"...","tool":null|{"name":"...","tier":"A|B|C|D","target":"...","args":{},"summary":"..."}}',
 ].join('\n')
 
+const DEFAULT_AI_ENDPOINT = 'https://kmjtechno.com/api/internal/modelfabric/v1/chat/completions'
+const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
+
 export function buildCachedPrompt({ query, memories = [], tools = [] }) {
   // Groq prompt caching matches static prefix first; dynamic context must always go strictly last.
   const toolLines = tools.slice(0, 5).map(t => `- ${t.name} (Tier ${t.tier}): ${t.description}`).join('\n')
@@ -44,14 +47,86 @@ export function parsePlannerJson(rawText) {
   }
 }
 
-export async function planWithModelFabric({ query, memories = [], tools = [], answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now() }) {
+export function localFallbackReply(query, { remote = null, jobs = [], approvals = [] } = {}) {
+  const q = String(query ?? '').trim().toLowerCase()
+  const doneCount = jobs.filter(j => j.state === 'done').length
+  const pendCount = approvals.length
+  const devText = remote ? `${remote.online}/${remote.devices} devices online` : 'local mode active'
+  if (/^(hi|hello|hey|namaste|hii+|hola|yo|good\s*(morning|afternoon|evening)|kaise\s*ho)\b/.test(q)) {
+    return `Namaste! Main Kristi Jarvis hoon (${devText}). Done jobs: ${doneCount}, Pending approvals: ${pendCount}. Aap Control tab se missions launch kar sakte hain ya mujhse "kaam batao", "vyapar", "fleet" pooch sakte hain.`
+  }
+  if (/^(help|madad|commands|kya kar sakti ho)/.test(q)) {
+    return 'Main yeh sab kar sakti hoon:\n• Quick Commands: "kaam batao", "vyapar", "pc dikhao", "rukawat", "/pending"\n• Control Tab: Naye missions queue karna, blocked jobs resume karna, aur Tier-C approvals trigger karna\n• Memory Tab: Notes save aur FTS5 search karna.'
+  }
+  return `Maine aapka message suna: "${String(query ?? '').slice(0, 120)}". Free Cloud AI route abhi standby par hai (${devText}). Instant actions ke liye "kaam batao", "vyapar", "pc dikhao" ya Control/Memory tabs use karein.`
+}
+
+async function postChatJson(url, key, payload, fetchImpl) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (key) headers.Authorization = `Bearer ${key}`
+  return fetchImpl(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000),
+  })
+}
+
+export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key = '', groqKey = '', fetchImpl = fetch } = {}) {
+  if (!key && !groqKey) return null
+  return async (combinedPrompt, promptObj = null) => {
+    const messages = promptObj
+      ? [{ role: 'system', content: promptObj.system }, { role: 'user', content: promptObj.user }]
+      : [{ role: 'user', content: String(combinedPrompt ?? '') }]
+
+    if (key && endpoint) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await postChatJson(endpoint, key, { model: 'auto-free', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
+          if (res.ok) {
+            const data = await res.json()
+            const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
+            if (text) return text
+          }
+          if (![429, 502, 503].includes(res.status)) break
+        } catch {
+          if (attempt === 1) break
+        }
+      }
+    }
+
+    if (groqKey) {
+      try {
+        const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? ''
+          if (text) return text
+        }
+      } catch {
+        // Fall through cleanly to local fallback
+      }
+    }
+    return null
+  }
+}
+
+export async function planWithModelFabric({ query, memories = [], tools = [], answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
   if (typeof answerFn !== 'function') {
-    return { status: 'NO_MODEL_ROUTE', reply: 'Free AI route abhi unavailable hai. Read-only commands jaise "kaam batao" use karein.' }
+    return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
   }
   const prompt = buildCachedPrompt({ query, memories, tools })
   const combinedPrompt = `${prompt.system}\n\n${prompt.user}`
-  const modelOut = await answerFn(combinedPrompt)
+  let modelOut = null
+  try {
+    modelOut = await answerFn(combinedPrompt, prompt)
+  } catch {
+    modelOut = null
+  }
   const raw = typeof modelOut === 'string' ? modelOut : (modelOut?.text ?? modelOut?.response ?? '')
+  if (!String(raw ?? '').trim()) {
+    return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
+  }
   const plan = parsePlannerJson(raw)
 
   if (!plan.tool) {
