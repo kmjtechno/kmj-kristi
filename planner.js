@@ -1,5 +1,6 @@
 // Free-tier ModelFabric/Groq-aware Jarvis Planner with prompt-cache prefix layout, StuckDetector, and Tier A-D gate.
 // Zero external dependencies. Never executes Tier C/D mutations directly from LLM output.
+import { createHash } from 'node:crypto'
 import { StuckDetector } from './governance.js'
 
 const STATIC_SYSTEM_PREFIX = [
@@ -9,7 +10,9 @@ const STATIC_SYSTEM_PREFIX = [
   'Respond in strict JSON: {"reply":"...","tool":null|{"name":"...","tier":"A|B|C|D","target":"...","args":{},"summary":"..."}}',
 ].join('\n')
 
-const DEFAULT_AI_ENDPOINT = 'https://kmjtechno.com/api/internal/modelfabric/v1/chat/completions'
+const DEFAULT_AI_ENDPOINT = 'https://kmjtechno.com/api/modelfabric/v1/chat/completions'
+const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
+const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 
 export function buildCachedPrompt({ query, memories = [], tools = [] }) {
@@ -61,15 +64,69 @@ export function localFallbackReply(query, { remote = null, jobs = [], approvals 
   return `Maine aapka message suna: "${String(query ?? '').slice(0, 120)}". Free Cloud AI route abhi standby par hai (${devText}). Instant actions ke liye "kaam batao", "vyapar", "pc dikhao" ya Control/Memory tabs use karein.`
 }
 
-async function postChatJson(url, key, payload, fetchImpl) {
-  const headers = { 'Content-Type': 'application/json' }
+async function postChatJson(url, key, payload, fetchImpl, extraHeaders = {}) {
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json', ...extraHeaders }
   if (key) headers.Authorization = `Bearer ${key}`
+  const body = typeof payload === 'string' ? payload : JSON.stringify(payload)
   return fetchImpl(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(20000),
+    body,
+    signal: AbortSignal.timeout(30000),
   })
+}
+
+async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl) {
+  const body = JSON.stringify({
+    model: 'modelfabric-auto',
+    messages: [{ role: 'user', content: String(combinedPrompt ?? '') }],
+    max_tokens: 512,
+    stream: false,
+  })
+  const requestDigest = createHash('sha256')
+    .update(endpoint)
+    .update('\n')
+    .update(key)
+    .update('\n')
+    .update(body)
+    .digest('hex')
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const admitRes = await fetchImpl(MODELFABRIC_MODELS_URL, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${key}`,
+          'X-ModelFabric-Policy': MODELFABRIC_POLICY,
+          'X-ModelFabric-Request-Digest': requestDigest,
+        },
+        signal: AbortSignal.timeout(25000),
+      })
+      if (!admitRes.ok) {
+        if ([429, 502, 503].includes(admitRes.status) && attempt === 0) continue
+        break
+      }
+      const admitJson = await admitRes.json()
+      const ticket = admitJson?.modelfabric?.native_admission?.ticket
+      if (!ticket || typeof ticket !== 'string') break
+
+      const res = await postChatJson(endpoint, key, body, fetchImpl, {
+        'X-ModelFabric-Policy': MODELFABRIC_POLICY,
+        'X-ModelFabric-Admission-Ticket': ticket,
+      })
+      if (res.ok) {
+        const data = await res.json()
+        const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
+        if (text) return text
+      }
+      if (![429, 502, 503].includes(res.status)) break
+    } catch {
+      if (attempt === 1) break
+    }
+  }
+  return null
 }
 
 export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key = '', groqKey = '', fetchImpl = fetch } = {}) {
@@ -80,17 +137,22 @@ export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key 
       : [{ role: 'user', content: String(combinedPrompt ?? '') }]
 
     if (key && endpoint) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const res = await postChatJson(endpoint, key, { model: 'auto-free', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
-          if (res.ok) {
-            const data = await res.json()
-            const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
-            if (text) return text
+      if (/^kmjmf_[A-Za-z0-9]{48}$/.test(key)) {
+        const admitted = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl)
+        if (admitted) return admitted
+      } else {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
+            if (res.ok) {
+              const data = await res.json()
+              const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
+              if (text) return text
+            }
+            if (![429, 502, 503].includes(res.status)) break
+          } catch {
+            if (attempt === 1) break
           }
-          if (![429, 502, 503].includes(res.status)) break
-        } catch {
-          if (attempt === 1) break
         }
       }
     }

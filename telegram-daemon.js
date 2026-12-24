@@ -38,7 +38,7 @@ export function loadConfig(env = process.env) {
     tgOwnerId: env.TELEGRAM_OWNER_CHAT_ID || '',
     groqKey: env.GROQ_API_KEY || '',
     aiKey: env.KRISTI_AI_KEY || '',
-    aiEndpoint: env.KRISTI_AI_ENDPOINT || 'https://kmjtechno.com/api/internal/modelfabric/v1/chat/completions',
+    aiEndpoint: env.KRISTI_AI_ENDPOINT || 'https://kmjtechno.com/api/modelfabric/v1/chat/completions',
     mcpToken: env.KRISTI_MCP_TOKEN || '',
   }
 }
