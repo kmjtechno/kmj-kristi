@@ -1,4 +1,4 @@
-// Zero-dependency installable Full-Control Mobile App (PWA) for KMJ Kristi Jarvis.
+// Zero-dependency installable Full-Control Mobile App (PWA) for Kristi.
 // 4-Tab Native Mobile UI: Chat + Voice Mic/TTS, Control Center, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
 import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
@@ -8,9 +8,9 @@ import { planWithModelFabric } from './planner.js'
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#0F172A"/><circle cx="96" cy="96" r="56" fill="none" stroke="#5EEAD4" stroke-width="12"/><circle cx="96" cy="96" r="22" fill="#0D6E6E"/></svg>`
 
 const MANIFEST_JSON = JSON.stringify({
-  name: 'KMJ Kristi · Jarvis',
+  name: 'Kristi',
   short_name: 'Kristi',
-  description: 'Full-control mobile command center, Hinglish AI chat, and 1-tap approval app for KMJ TECHNO.',
+  description: 'Full-control mobile command center, Hinglish AI chat, and 1-tap approval app.',
   start_url: '/',
   display: 'standalone',
   background_color: '#0B1120',
@@ -19,7 +19,7 @@ const MANIFEST_JSON = JSON.stringify({
 })
 
 const SERVICE_WORKER_JS = `
-const CACHE = 'kristi-pwa-v3';
+const CACHE = 'kristi-pwa-v4';
 const SHELL = ['/', '/manifest.json', '/icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -32,9 +32,9 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });
 self.addEventListener('push', e => {
-  let data = { title: 'KMJ Kristi', body: 'New alert or approval waiting.' };
+  let data = { title: 'Kristi', body: 'New alert or approval waiting.' };
   try { if (e.data) data = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(data.title || 'KMJ Kristi', { body: data.body || '', icon: '/icon.svg' }));
+  e.waitUntil(self.registration.showNotification(data.title || 'Kristi', { body: data.body || '', icon: '/icon.svg' }));
 });
 `
 
@@ -48,7 +48,7 @@ const APP_HTML = `<!doctype html>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<title>Kristi · Jarvis</title>
+<title>Kristi</title>
 <style>
 :root{--bg:#0B1120;--panel:#111827;--panel2:#162033;--line:#1E293B;--ink:#F8FAFC;--mute:#94A3B8;--teal:#14B8A6;--teal-bg:#0D3331;--amber:#F59E0B;--red:#EF4444}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -103,7 +103,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
 </head>
 <body>
 <header>
-  <h1><span class="dot"></span>Kristi Jarvis</h1>
+  <h1><span class="dot"></span>Kristi</h1>
   <div class="hdr-btns">
     <button class="btn-chip hidden" id="installBtn">Install</button>
     <button class="btn-chip" id="ttsBtn" title="Speak replies">Voice</button>
@@ -132,7 +132,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
       <button class="btn-chip" data-q="help">Help</button>
     </div>
     <div class="card chat-box" id="chatLog">
-      <div class="msg">Namaste! Main Kristi Jarvis hoon. Niche Hinglish/English mein type ya Mic dabakar bolo, ya niche ke tabs se full Control Center chalao.</div>
+      <div class="msg">Namaste! Main Kristi hoon. Niche Hinglish/English mein type ya Mic dabakar bolo, ya niche ke tabs se full Control Center chalao.</div>
     </div>
   </section>
 
@@ -184,7 +184,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px}
   <!-- TAB 4: MEMORY (FTS5) -->
   <section id="tab-memory" class="stack hidden">
     <div class="card">
-      <h2>Search Jarvis Memory (FTS5)</h2>
+      <h2>Search Kristi Memory (FTS5)</h2>
       <form id="memSearchForm" style="display:flex;gap:8px">
         <input id="memQuery" placeholder="Search saved facts, rules, notes...">
         <button class="btn-ok" type="submit" style="flex:0">Search</button>

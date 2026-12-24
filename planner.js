@@ -53,7 +53,7 @@ export function localFallbackReply(query, { remote = null, jobs = [], approvals 
   const pendCount = approvals.length
   const devText = remote ? `${remote.online}/${remote.devices} devices online` : 'local mode active'
   if (/^(hi|hello|hey|namaste|hii+|hola|yo|good\s*(morning|afternoon|evening)|kaise\s*ho)\b/.test(q)) {
-    return `Namaste! Main Kristi Jarvis hoon (${devText}). Done jobs: ${doneCount}, Pending approvals: ${pendCount}. Aap Control tab se missions launch kar sakte hain ya mujhse "kaam batao", "vyapar", "fleet" pooch sakte hain.`
+    return `Namaste! Main Kristi hoon (${devText}). Done jobs: ${doneCount}, Pending approvals: ${pendCount}. Aap Control tab se missions launch kar sakte hain ya mujhse "kaam batao", "vyapar", "fleet" pooch sakte hain.`
   }
   if (/^(help|madad|commands|kya kar sakti ho)/.test(q)) {
     return 'Main yeh sab kar sakti hoon:\n• Quick Commands: "kaam batao", "vyapar", "pc dikhao", "rukawat", "/pending"\n• Control Tab: Naye missions queue karna, blocked jobs resume karna, aur Tier-C approvals trigger karna\n• Memory Tab: Notes save aur FTS5 search karna.'
