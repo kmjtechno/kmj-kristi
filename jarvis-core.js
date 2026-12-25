@@ -335,7 +335,42 @@ export async function tryJarvisInstantAction(rawText, deps) {
     return { route: 'jarvis_site_health', reply }
   }
 
-  // 7. Natural Mission Queue
+  // 7. Natural Memory Recall: "kya yaad hai ...", "recall ...", "search memory ..."
+  const recMatch = raw.match(/^(?:kya\s+yaad\s+hai|yaad\s+kya\s+hai|recall|search\s+memory|memory\s+search)\s*[:,-]?\s*(.*)$/i)
+  if (recMatch && (deps.memory || deps.dream)) {
+    const q = recMatch[1].trim()
+    const hits = deps.memory && q ? deps.memory.recall(q, { limit: 5, trustedOnly: true }) : []
+    const facts = deps.dream ? deps.dream.activeFacts(null, 5) : []
+    if (!hits.length && !facts.length) {
+      return { route: 'jarvis_recall', reply: q ? `"${q}" ke baare mein abhi koi memory saved nahi hai.` : 'Abhi koi memory ya active fact saved nahi hai.' }
+    }
+    const lines = []
+    if (hits.length) {
+      lines.push('Saved Memories:')
+      for (const h of hits) lines.push(`• ${h.title}: ${String(h.body).slice(0, 120)}`)
+    }
+    if (facts.length) {
+      lines.push('Active Bi-Temporal Facts:')
+      for (const f of facts) lines.push(`• ${f.src} → ${f.rel}: ${String(f.dst).slice(0, 120)}`)
+    }
+    return { route: 'jarvis_recall', reply: lines.join('\n') }
+  }
+
+  // 8. Pending Approvals Check: "approvals dikhao", "pending approvals"
+  if (/^(?:pending\s+approvals?|approvals?\s+(?:dikhao|batao|list|check)|kya\s+approve\s+karna\s+hai)\b/i.test(low) && deps.gate) {
+    const pending = deps.gate.listPending()
+    if (!pending.length) return { route: 'jarvis_approvals', reply: 'Koi pending approval nahi hai. Sab clear hai!' }
+    const lines = pending.slice(0, 5).map(p => `• Tier ${p.tier}: ${p.action} on ${p.target}`)
+    return { route: 'jarvis_approvals', reply: `${pending.length} pending approval(s) Approve tab mein ready hain:\n${lines.join('\n')}` }
+  }
+
+  // 9. On-Demand Dream Consolidation: "dream chalao", "run dream", "memory optimize karo"
+  if (/^(?:dream\s+chalao|run\s+dream|memory\s+optimize(?:\s+karo)?|consolidate\s+memory)\b/i.test(low) && deps.dream) {
+    const res = await deps.dream.runDream({ memory: deps.memory, answerFn: deps.answerFn || null })
+    return { route: 'jarvis_dream', reply: `Dream consolidation complete! ${res.eventsProcessed} recent events process kiye gaye.` }
+  }
+
+  // 10. Natural Mission Queue: "mission lagao ...", "queue mission ..."
   const misMatch = raw.match(/^(?:mission\s+lagao|queue\s+mission|task\s+lagao)\s*[:,-]?\s+(.+)$/i)
   if (misMatch && deps.queue) {
     const id = deps.queue.add(misMatch[1].trim())
@@ -359,6 +394,7 @@ export class ProactiveWatchdog {
     this.lastSsl = null
     this.lastSslCheckMs = 0
     this.activeAlerts = []
+    this.activeAlertMap = new Map()
   }
 
   async tick(now = Date.now()) {
@@ -408,6 +444,15 @@ export class ProactiveWatchdog {
       alerts.push({ id: 'blocked_jobs', severity: 'P2', message: `${blocked.length} mission(s) blocked/failed` })
     }
 
+    const currentIds = new Set(alerts.map(a => a.id))
+    const resolved = []
+    for (const [prevId, prevAlert] of this.activeAlertMap.entries()) {
+      if (!currentIds.has(prevId)) {
+        resolved.push({ id: prevId, previousMessage: prevAlert.message, message: `Resolved: ${prevAlert.message}`, resolvedAt: now })
+      }
+    }
+    this.activeAlertMap = new Map(alerts.map(a => [a.id, a]))
+
     const notified = []
     if (this.heartbeat) {
       for (const a of alerts) {
@@ -416,6 +461,6 @@ export class ProactiveWatchdog {
       }
     }
     this.activeAlerts = alerts
-    return { host, site, services: this.lastServices, ssl: this.lastSsl, alerts, notified }
+    return { host, site, services: this.lastServices, ssl: this.lastSsl, alerts, notified, resolved }
   }
 }

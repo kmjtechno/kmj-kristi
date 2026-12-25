@@ -9,6 +9,7 @@ import { routeOwnerMessage } from './router.js'
 import { planWithModelFabric } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 import { scanSkillSafety } from './dream-engine.js'
+import { executeApprovedAction } from './action-executor.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -343,6 +344,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <div class="vital"><strong id="vDisk">-</strong><span>Disk</span></div>
         <div class="vital"><strong id="vUp">-</strong><span>Uptime</span></div>
       </div>
+      <div id="svcStrip" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
     </div>
 
     <div class="card">
@@ -436,6 +438,11 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <button class="btn-ok" type="submit">Arm Standing Intent</button>
       </form>
       <div id="intentList" style="margin-top:10px"><span style="color:var(--mute)">No armed intents.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Active Bi-Temporal Facts</h2>
+      <div id="factsList"><span style="color:var(--mute)">No active facts yet.</span></div>
     </div>
 
     <div class="card">
@@ -729,6 +736,23 @@ async function refresh() {
     const ev = document.getElementById('eventStream');
     if (ev) {
       ev.innerHTML = (s.events || []).map(e => '<div class="row"><div><strong>' + esc(e.kind) + '</strong><small class="sub">' + esc(e.payload || '') + '</small></div><span style="color:var(--mute);font-size:11px">' + esc(e.actor || 'sys') + '</span></div>').join('') || '<span style="color:var(--mute)">No events recorded yet.</span>';
+    }
+
+    const ss = document.getElementById('svcStrip');
+    if (ss) {
+      const badges = [];
+      for (const u of (s.briefing?.services?.units || [])) {
+        badges.push('<span class="badge" style="color:' + (u.active ? 'var(--teal)' : 'var(--red)') + '">' + esc(u.unit.replace('.service', '')) + ': ' + esc(u.state) + '</span>');
+      }
+      if (s.briefing?.ssl && s.briefing.ssl.daysLeft !== null && s.briefing.ssl.daysLeft !== undefined) {
+        badges.push('<span class="badge" style="color:' + (s.briefing.ssl.daysLeft < 14 ? 'var(--amber)' : 'var(--teal)') + '">SSL: ' + esc(s.briefing.ssl.daysLeft) + 'd</span>');
+      }
+      ss.innerHTML = badges.join('');
+    }
+
+    const fl = document.getElementById('factsList');
+    if (fl) {
+      fl.innerHTML = (s.facts || []).map(f => '<div class="row"><div><strong>' + esc(f.src) + ' → ' + esc(f.rel) + '</strong><small class="sub">' + esc(f.dst) + '</small></div></div>').join('') || '<span style="color:var(--mute)">No active facts yet.</span>';
     }
 
     if (Array.isArray(s.blocks)) {
@@ -1211,6 +1235,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             briefing,
             pushCount: webPush ? webPush.count() : 0,
             blocks: dream ? dream.getBlocks() : [],
+            facts: dream ? dream.activeFacts(null, 20) : [],
             events: dream ? dream.listEvents(15) : [],
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
@@ -1347,8 +1372,24 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         if (req.method === 'POST' && url.pathname === '/api/approve') {
           const body = await readJson(req)
           const approved = gate.approve(body.id, body.sig ?? body.token, body.currentTargetHash ?? null)
-          dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target }, 'owner')
-          sendJson(res, 200, { ok: true, approved, message: `Approved ${approved.action} on ${approved.target}` })
+          const execution = await executeApprovedAction(approved, {
+            queue,
+            memory,
+            gate,
+            dream,
+            webPush,
+            answerFn,
+            remote: currentRemote(),
+            hostVitals,
+            watchdog,
+          })
+          dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target, executed: execution.executed }, 'owner')
+          sendJson(res, 200, {
+            ok: true,
+            approved,
+            execution,
+            message: execution.executed ? execution.detail : `Approved ${approved.action} on ${approved.target}`,
+          })
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/reject') {

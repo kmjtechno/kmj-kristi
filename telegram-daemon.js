@@ -98,6 +98,11 @@ if (import.meta.main) {
       dream.recordEvent('watchdog_alert', { alerts: res.notified }, 'watchdog')
       await webPush.sendAll({ title: 'Kristi Alert', body: msg, url: '/', urgency: 'high' }).catch(() => {})
     }
+    if (res?.resolved?.length) {
+      const msg = res.resolved.map(r => r.message).join(' | ')
+      dream.recordEvent('watchdog_resolved', { resolved: res.resolved }, 'watchdog')
+      await webPush.sendAll({ title: 'Kristi Recovery', body: msg, url: '/', urgency: 'normal' }).catch(() => {})
+    }
     const due = briefingScheduler.dueSlot()
     if (due && heartbeat.mutedUntil() <= Date.now()) {
       const b = await collectLiveBriefing({

@@ -1,0 +1,113 @@
+// Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v2.2.
+// Zero external dependencies, zero shell execution; privileged host actions remain receipt-gated for the root supervisor.
+import { collectLiveBriefing } from './jarvis-core.js'
+
+export const SAFE_LOCAL_ACTIONS = Object.freeze([
+  'dream.consolidate',
+  'briefing.push',
+  'queue.retry_blocked',
+  'memory.prune_stale',
+])
+
+export const HOST_SUPERVISOR_ACTIONS = Object.freeze([
+  'service.restart',
+  'prod.activate',
+])
+
+export async function executeApprovedAction(approved, {
+  queue = null,
+  memory = null,
+  gate = null,
+  dream = null,
+  webPush = null,
+  answerFn = null,
+  remote = null,
+  hostVitals = null,
+  watchdog = null,
+  now = Date.now(),
+} = {}) {
+  const action = String(approved?.action ?? '').trim()
+  const target = String(approved?.target ?? 'ecosystem').trim()
+
+  if (action === 'dream.consolidate') {
+    if (!dream) return { executed: false, status: 'DREAM_UNAVAILABLE', detail: 'Dream engine is not attached.' }
+    const res = await dream.runDream({ memory, answerFn, now })
+    dream.recordEvent('action_executed', { action, target, eventsProcessed: res.eventsProcessed }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Dream consolidation complete (${res.eventsProcessed} events processed).`,
+      result: res,
+    }
+  }
+
+  if (action === 'briefing.push') {
+    const b = await collectLiveBriefing({
+      queue,
+      gate,
+      memory,
+      remote,
+      hostVitals: hostVitals || undefined,
+      siteProbe: watchdog?.lastSite || null,
+      services: watchdog?.lastServices || null,
+      ssl: watchdog?.lastSsl || null,
+      alerts: watchdog?.activeAlerts || [],
+      now,
+    })
+    const pushRes = webPush
+      ? await webPush.sendAll({ title: 'Kristi Approved Briefing', body: b.headline, url: '/', urgency: 'high' })
+      : { sent: 0, failed: 0 }
+    dream?.recordEvent('action_executed', { action, target, sent: pushRes.sent }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Live briefing pushed (${pushRes.sent} device(s)): ${b.headline}`,
+      result: { headline: b.headline, ...pushRes },
+    }
+  }
+
+  if (action === 'queue.retry_blocked') {
+    if (!queue) return { executed: false, status: 'QUEUE_UNAVAILABLE', detail: 'Mission queue is not attached.' }
+    const stuck = queue.list().filter(j => j.state === 'blocked' || j.state === 'failed')
+    let resumed = 0
+    for (const job of stuck) {
+      resumed += queue.resume(job.id)
+    }
+    dream?.recordEvent('action_executed', { action, target, resumed }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: resumed > 0 ? `Resumed ${resumed} blocked/failed mission(s).` : 'No blocked or failed missions found.',
+      result: { resumed },
+    }
+  }
+
+  if (action === 'memory.prune_stale') {
+    if (!gate?.db) return { executed: false, status: 'GATE_UNAVAILABLE', detail: 'Approval gate DB is not attached.' }
+    const changes = gate.db.prepare(
+      "UPDATE pending_approvals SET status='expired' WHERE status='pending' AND expires_ms < ?"
+    ).run(now).changes
+    dream?.recordEvent('action_executed', { action, target, expiredPruned: changes }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Pruned ${changes} expired approval(s).`,
+      result: { expiredPruned: changes },
+    }
+  }
+
+  if (HOST_SUPERVISOR_ACTIONS.includes(action)) {
+    dream?.recordEvent('action_receipt_recorded', { action, target, mode: 'host_supervisor' }, 'executor')
+    return {
+      executed: false,
+      status: 'APPROVED_FOR_HOST_SUPERVISOR',
+      detail: `Cryptographic receipt recorded for ${action} on ${target}. Host root supervisor handles privileged execution.`,
+    }
+  }
+
+  return {
+    executed: false,
+    status: 'UNSUPPORTED_ACTION',
+    detail: `Action "${action}" is not in the local allowlist; approval receipt saved only.`,
+  }
+}
