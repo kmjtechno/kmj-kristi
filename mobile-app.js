@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
 import { planWithModelFabric } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
+import { scanSkillSafety } from './dream-engine.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -84,7 +85,14 @@ self.addEventListener('message', e => {
 self.addEventListener('push', e => {
   let data = { title: 'Kristi', body: 'New alert or approval waiting.' };
   try { if (e.data) data = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(data.title || 'Kristi', { body: data.body || '', icon: '/icon-192.png' }));
+  e.waitUntil(self.registration.showNotification(data.title || 'Kristi', { body: data.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'kristi-alert', renotify: true }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('/');
+  }));
 });
 `
 
@@ -346,6 +354,15 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
+      <h2>Lock-Screen Push & Dream Engine <span id="pushBadge" class="badge">0 devices</span></h2>
+      <div class="grid2">
+        <button class="btn-ok" id="pushEnableBtn">Enable Lock-Screen Push</button>
+        <button class="btn-no" id="pushTestBtn">Send Test Alert</button>
+        <button class="btn-no" id="runDreamBtn" style="grid-column:span 2">Run Dream Memory Consolidation</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Launch Custom Mission</h2>
       <form id="missionForm" class="stack">
         <input id="missionInput" placeholder="e.g. status | fleet.read_queue | ask explain today status" required>
@@ -369,10 +386,26 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <h2>Immutable Audit Receipts</h2>
       <div id="receipts"><span style="color:var(--mute)">No receipts yet.</span></div>
     </div>
+    <div class="card">
+      <h2>Append-Only Event Stream</h2>
+      <div id="eventStream"><span style="color:var(--mute)">No events recorded yet.</span></div>
+    </div>
   </section>
 
   <!-- TAB 4: MEMORY (FTS5) -->
   <section id="tab-memory" class="stack hidden">
+    <div class="card">
+      <h2>Frozen Memory Blocks <span id="blockMeta" class="badge">Prompt-Cached</span></h2>
+      <form id="blockForm" class="stack">
+        <select id="blockLabel" style="background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit">
+          <option value="owner_profile">owner_profile (1,375 chars)</option>
+          <option value="active_memory">active_memory (2,200 chars)</option>
+        </select>
+        <textarea id="blockVal" rows="3" placeholder="Frozen owner rules / active priorities..."></textarea>
+        <button class="btn-ok" type="submit">Save Frozen Block</button>
+      </form>
+    </div>
+
     <div class="card">
       <h2>Search Kristi Memory (FTS5)</h2>
       <form id="memSearchForm" style="display:flex;gap:8px">
@@ -685,8 +718,86 @@ async function refresh() {
     const remMin = MUTED_UNTIL > Date.now() ? Math.ceil((MUTED_UNTIL - Date.now()) / 60000) : 0;
     mb.textContent = remMin > 0 ? ('Muted ' + remMin + 'm') : 'Mute';
     mb.classList.toggle('on', remMin > 0);
+
+    const pb = document.getElementById('pushBadge');
+    if (pb) pb.textContent = (s.pushCount || 0) + ' device' + ((s.pushCount || 0) === 1 ? '' : 's');
+
+    const ev = document.getElementById('eventStream');
+    if (ev) {
+      ev.innerHTML = (s.events || []).map(e => '<div class="row"><div><strong>' + esc(e.kind) + '</strong><small class="sub">' + esc(e.payload || '') + '</small></div><span style="color:var(--mute);font-size:11px">' + esc(e.actor || 'sys') + '</span></div>').join('') || '<span style="color:var(--mute)">No events recorded yet.</span>';
+    }
+
+    if (Array.isArray(s.blocks)) {
+      window._KRISTI_BLOCKS = s.blocks;
+      const sel = document.getElementById('blockLabel');
+      const ta = document.getElementById('blockVal');
+      const meta = document.getElementById('blockMeta');
+      if (sel && ta && document.activeElement !== ta) {
+        const cur = s.blocks.find(b => b.label === sel.value);
+        if (cur) {
+          ta.value = cur.value || '';
+          if (meta) meta.textContent = (cur.value || '').length + '/' + cur.max_chars + ' chars';
+        }
+      }
+    }
   } catch {}
 }
+
+function b64urlToUint8(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+
+document.getElementById('pushEnableBtn').onclick = async () => {
+  try {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      showToast('Push not supported in this browser', true); return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { showToast('Notification permission denied', true); return; }
+    const keyRes = await api('/api/push/key');
+    if (!keyRes.publicKey) { showToast('VAPID key unavailable', true); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToUint8(keyRes.publicKey) });
+    const j = sub.toJSON();
+    await api('/api/push/subscribe', { endpoint: j.endpoint, keys: j.keys });
+    showToast('Lock-screen push enabled!');
+    refresh();
+  } catch (e) { showToast(e.message, true); }
+};
+document.getElementById('pushTestBtn').onclick = async () => {
+  try {
+    const r = await api('/api/push/test', {});
+    showToast('Push sent: ' + (r.sent || 0) + ' ok, ' + (r.failed || 0) + ' failed');
+  } catch (e) { showToast(e.message, true); }
+};
+document.getElementById('runDreamBtn').onclick = async () => {
+  try {
+    showToast('Running Dream consolidation...');
+    const r = await api('/api/dream', {});
+    showToast('Dream done: ' + (r.eventsProcessed || 0) + ' events');
+    refresh();
+  } catch (e) { showToast(e.message, true); }
+};
+document.getElementById('blockLabel').onchange = () => {
+  const sel = document.getElementById('blockLabel');
+  const ta = document.getElementById('blockVal');
+  const meta = document.getElementById('blockMeta');
+  const cur = (window._KRISTI_BLOCKS || []).find(b => b.label === sel.value);
+  ta.value = cur ? (cur.value || '') : '';
+  if (meta && cur) meta.textContent = (cur.value || '').length + '/' + cur.max_chars + ' chars';
+};
+document.getElementById('blockForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const label = document.getElementById('blockLabel').value;
+    const value = document.getElementById('blockVal').value;
+    await api('/api/blocks', { label, value });
+    showToast('Frozen block saved');
+    refresh();
+  } catch (err) { showToast(err.message, true); }
+};
 
 let MUTED_UNTIL = 0;
 let toastTimer = null;
@@ -921,7 +1032,13 @@ async function readJson(req, limit = 8192) {
   return raw ? JSON.parse(raw) : {}
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite }) {
+function isAllowedOrigin(origin) {
+  if (!origin) return true
+  const s = String(origin).trim()
+  return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
+}
+
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -967,6 +1084,67 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       sendJson(res, 200, { version: APP_VERSION, ts: Date.now() })
       return
     }
+    if (req.method === 'GET' && url.pathname === '/.well-known/agent-card.json') {
+      if (!protocols) { sendJson(res, 404, { error: 'A2A_NOT_ENABLED' }); return }
+      sendJson(res, 200, protocols.agentCard())
+      return
+    }
+
+    if (url.pathname === '/mcp' || url.pathname.startsWith('/a2a/')) {
+      const auth = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+      if (!safeEqualToken(auth, appToken)) {
+        sendJson(res, 401, { error: 'UNAUTHORIZED' }); return
+      }
+      if (!protocols) {
+        sendJson(res, 503, { error: 'PROTOCOLS_NOT_ENABLED' }); return
+      }
+      const jarvisDeps = { queue, gate, memory, remote: currentRemote(), hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+      try {
+        if (req.method === 'POST' && url.pathname === '/mcp') {
+          if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+            sendJson(res, 403, { error: 'FORBIDDEN_ORIGIN' }); return
+          }
+          const body = await readJson(req, 32768)
+          const out = await protocols.handleMcpRpc(body, {
+            registry,
+            gate,
+            executeTool: (name, args) => executeTierATool(name, args, jarvisDeps),
+          })
+          sendJson(res, 200, out)
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/a2a/message:send') {
+          const body = await readJson(req, 32768)
+          const out = await protocols.a2aSendMessage(body, {
+            executeBriefing: async text => (await tryJarvisInstantAction(text, jarvisDeps))?.reply || (await executeTierATool('briefing.full', {}, jarvisDeps)),
+          })
+          sendJson(res, 200, out)
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/a2a/tasks') {
+          sendJson(res, 200, { tasks: protocols.a2aListTasks() })
+          return
+        }
+        const cancelMatch = req.method === 'POST' && url.pathname.match(/^\/a2a\/tasks\/([^/]+):cancel$/)
+        if (cancelMatch) {
+          const out = protocols.a2aCancelTask(decodeURIComponent(cancelMatch[1]))
+          if (!out) { sendJson(res, 404, { error: 'TASK_NOT_FOUND' }); return }
+          sendJson(res, 200, out)
+          return
+        }
+        const getMatch = req.method === 'GET' && url.pathname.match(/^\/a2a\/tasks\/([^/]+)$/)
+        if (getMatch) {
+          const out = protocols.a2aGetTask(decodeURIComponent(getMatch[1]))
+          if (!out) { sendJson(res, 404, { error: 'TASK_NOT_FOUND' }); return }
+          sendJson(res, 200, out)
+          return
+        }
+      } catch (err) {
+        sendJson(res, 400, { error: err.message })
+        return
+      }
+      res.writeHead(404); res.end('Not found'); return
+    }
 
     if (url.pathname.startsWith('/api/')) {
       const auth = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
@@ -1008,6 +1186,9 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             memories,
             intents,
             briefing,
+            pushCount: webPush ? webPush.count() : 0,
+            blocks: dream ? dream.getBlocks() : [],
+            events: dream ? dream.listEvents(15) : [],
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
@@ -1033,6 +1214,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         }
         if (req.method === 'POST' && url.pathname === '/api/chat') {
           const body = await readJson(req)
+          dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
           const jarvisDeps = { queue, gate, memory, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
           const instant = await tryJarvisInstantAction(body.text, jarvisDeps)
@@ -1049,6 +1231,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             query: routed.query,
             memories: routed.memories,
             tools: routed.tools,
+            frozenMemory: dream ? dream.frozenPromptSection() : '',
             history: Array.isArray(body.history) ? body.history.slice(-4) : [],
             answerFn,
             gate,
@@ -1064,6 +1247,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         if (req.method === 'POST' && url.pathname === '/api/mission/add') {
           const body = await readJson(req)
           const id = queue.add(String(body.input ?? ''))
+          dream?.recordEvent('mission_added', { id, input: String(body.input || '').slice(0, 100) }, 'owner')
           sendJson(res, 200, { ok: true, id })
           return
         }
@@ -1083,12 +1267,21 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             diffSummary: String(body.diffSummary || 'Owner mobile action'),
             origin: 'owner',
           })
+          if (proposal.status === 'pending') {
+            dream?.recordEvent('approval_proposed', { id: proposal.id, tier: proposal.tier, action: body.action }, 'owner')
+            webPush?.sendAll({
+              title: 'Kristi Approval Waiting',
+              body: `Tier ${proposal.tier}: ${body.action || 'action'} on ${body.target || 'ecosystem'}`,
+              urgency: 'high',
+            }).catch(() => {})
+          }
           sendJson(res, 200, { ok: true, proposal })
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/approve') {
           const body = await readJson(req)
           const approved = gate.approve(body.id, body.sig ?? body.token, body.currentTargetHash ?? null)
+          dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target }, 'owner')
           sendJson(res, 200, { ok: true, approved, message: `Approved ${approved.action} on ${approved.target}` })
           return
         }
@@ -1103,7 +1296,10 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           if (body.query) {
             sendJson(res, 200, { hits: memory.recall(body.query, { limit: 8, trustedOnly: true }) })
           } else {
+            const scan = scanSkillSafety(`${body.title || ''}\n${body.body || ''}`)
+            if (!scan.safe) throw Error(`UNSAFE_CONTENT: ${scan.reasons.join(', ')}`)
             const id = memory.save({ kind: body.kind || 'semantic', title: body.title, body: body.body, origin: 'owner', importance: body.importance ?? 0.7 })
+            dream?.recordEvent('memory_saved', { id, title: String(body.title || '').slice(0, 80) }, 'owner')
             sendJson(res, 200, { ok: true, id })
           }
           return
@@ -1116,6 +1312,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         }
         if (req.method === 'POST' && url.pathname === '/api/intent/add') {
           const body = await readJson(req)
+          const scan = scanSkillSafety(`${body.trigger || ''}\n${body.action || ''}`)
+          if (!scan.safe) throw Error(`UNSAFE_CONTENT: ${scan.reasons.join(', ')}`)
           const id = 'int-' + Date.now().toString(36)
           memory.addIntent({
             id,
@@ -1141,6 +1339,44 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             const until = heartbeat.mute(mins)
             sendJson(res, 200, { ok: true, until, message: `Non-P0 alerts muted for ${mins} min.` })
           }
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/push/key') {
+          sendJson(res, 200, { publicKey: webPush ? webPush.publicKey() : '', count: webPush ? webPush.count() : 0 })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/push/subscribe') {
+          if (!webPush) throw Error('WEB_PUSH_DISABLED')
+          const body = await readJson(req)
+          const out = webPush.subscribe({ endpoint: body.endpoint, keys: body.keys, ua: req.headers['user-agent'] || '' })
+          sendJson(res, 200, { ok: true, ...out })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/push/test') {
+          if (!webPush) throw Error('WEB_PUSH_DISABLED')
+          const out = await webPush.sendAll({ title: 'Kristi Test Alert', body: 'Lock-screen push notifications are active!', urgency: 'high' })
+          sendJson(res, 200, { ok: true, ...out })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/blocks') {
+          sendJson(res, 200, { blocks: dream ? dream.getBlocks() : [] })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/blocks') {
+          if (!dream) throw Error('DREAM_DISABLED')
+          const body = await readJson(req)
+          const out = dream.updateBlock(body.label, body.value)
+          sendJson(res, 200, { ok: true, ...out })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/dream') {
+          if (!dream) throw Error('DREAM_DISABLED')
+          const out = await dream.runDream({ memory, answerFn })
+          sendJson(res, 200, { ok: true, ...out })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/events') {
+          sendJson(res, 200, { events: dream ? dream.listEvents(30) : [] })
           return
         }
       } catch (err) {

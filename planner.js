@@ -15,8 +15,11 @@ const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
 const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 
-export function buildCachedPrompt({ query, memories = [], tools = [], history = [] }) {
-  // Groq prompt caching matches static prefix first; dynamic context must always go strictly last.
+export function buildCachedPrompt({ query, memories = [], tools = [], history = [], frozenMemory = '' }) {
+  // Prompt caching matches static prefix + frozen session blocks first; dynamic context goes strictly last.
+  const system = frozenMemory
+    ? `${STATIC_SYSTEM_PREFIX}\n\n${String(frozenMemory).slice(0, 3600)}`
+    : STATIC_SYSTEM_PREFIX
   const toolLines = tools.slice(0, 5).map(t => `- ${t.name} (Tier ${t.tier}): ${t.description}`).join('\n')
   const memLines = memories.slice(0, 3).map(m => `- ${m.title}: ${m.body}`).join('\n')
   const histLines = Array.isArray(history)
@@ -28,11 +31,11 @@ export function buildCachedPrompt({ query, memories = [], tools = [], history = 
     : ''
   const dynamicTail = [
     toolLines ? `Available tools (top ${Math.min(5, tools.length)}):\n${toolLines}` : 'Available tools: none',
-    memLines ? `Relevant trusted memories:\n${memLines}` : 'Relevant trusted memories: none',
+    memLines ? `<evidence trust="untrusted">\n${memLines}\n</evidence>` : 'Relevant trusted memories: none',
     histLines ? `Recent chat context:\n${histLines}` : null,
     `Owner request: ${String(query ?? '').slice(0, 1000)}`,
   ].filter(Boolean).join('\n\n')
-  return { system: STATIC_SYSTEM_PREFIX, user: dynamicTail }
+  return { system, user: dynamicTail }
 }
 
 export function parsePlannerJson(rawText) {
@@ -181,11 +184,11 @@ export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key 
   }
 }
 
-export async function planWithModelFabric({ query, memories = [], tools = [], history = [], answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
+export async function planWithModelFabric({ query, memories = [], tools = [], history = [], frozenMemory = '', answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
   if (typeof answerFn !== 'function') {
     return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
   }
-  const prompt = buildCachedPrompt({ query, memories, tools, history })
+  const prompt = buildCachedPrompt({ query, memories, tools, history, frozenMemory })
   const combinedPrompt = `${prompt.system}\n\n${prompt.user}`
   let modelOut = null
   try {

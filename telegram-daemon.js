@@ -9,9 +9,12 @@ import { JarvisMemory } from './memory.js'
 import { ApprovalGate } from './governance.js'
 import { ToolRegistry, Heartbeat } from './router.js'
 import { TelegramJarvis } from './telegram.js'
-import { createKristiMobileApp } from './mobile-app.js'
+import { createKristiMobileApp, APP_VERSION } from './mobile-app.js'
 import { createModelFabricAnswerFn } from './planner.js'
 import { ProactiveWatchdog, readDetailedHostVitals } from './jarvis-core.js'
+import { WebPushManager } from './web-push.js'
+import { DreamEngine } from './dream-engine.js'
+import { ProtocolBridge } from './protocols.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -79,8 +82,22 @@ if (import.meta.main) {
     heartbeat,
     hostVitals: () => readHostVitals(tgActive),
   })
-  watchdog.tick().catch(() => {})
-  const watchdogTimer = setInterval(() => { watchdog.tick().catch(() => {}) }, 60000)
+  const webPush = new WebPushManager(queue.db)
+  const dream = new DreamEngine(queue.db)
+  const protocols = new ProtocolBridge(queue.db, { version: APP_VERSION })
+
+  const runWatchdog = async () => {
+    const res = await watchdog.tick().catch(() => null)
+    if (res?.notified?.length) {
+      const msg = res.notified.map(a => a.message).join(' | ')
+      dream.recordEvent('watchdog_alert', { alerts: res.notified }, 'watchdog')
+      await webPush.sendAll({ title: 'Kristi Alert', body: msg, url: '/', urgency: 'high' }).catch(() => {})
+    }
+  }
+  runWatchdog()
+  const watchdogTimer = setInterval(runWatchdog, 60000)
+  // Nightly/idle Dream memory consolidation (every 6 hours, 1 free-tier call max)
+  const dreamTimer = setInterval(() => { dream.runDream({ memory, answerFn }).catch(() => {}) }, 6 * 3600000)
 
   // Built-in background mission worker: drains queued mobile/CLI missions every 3s without overlap.
   let stepping = false
@@ -113,14 +130,17 @@ if (import.meta.main) {
       aiReady,
       hostVitals: () => readHostVitals(tgActive),
       watchdog,
+      webPush,
+      dream,
+      protocols,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
-      console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady}`)
+      console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)
     })
   }
 
   let stopping = false
-  const stop = () => { stopping = true; clearInterval(workerTimer); clearInterval(watchdogTimer); server?.close(); feed?.close() }
+  const stop = () => { stopping = true; clearInterval(workerTimer); clearInterval(watchdogTimer); clearInterval(dreamTimer); server?.close(); feed?.close() }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 
