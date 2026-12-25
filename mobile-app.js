@@ -345,6 +345,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <div class="vital"><strong id="vUp">-</strong><span>Uptime</span></div>
       </div>
       <div id="svcStrip" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+      <div id="sparkBox" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"></div>
     </div>
 
     <div class="card">
@@ -364,8 +365,29 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <button class="btn-no" id="pushTestBtn">Send Test Alert</button>
         <button class="btn-no" id="pushBriefBtn">Push Briefing Now</button>
         <button class="btn-no" id="brainExportBtn">Brain Backup JSON</button>
-        <button class="btn-no" id="runDreamBtn" style="grid-column:span 2">Run Dream Memory Consolidation</button>
+        <button class="btn-no" id="brainRestoreBtn">Restore Brain JSON</button>
+        <button class="btn-no" id="runDreamBtn">Run Dream Now</button>
       </div>
+      <input type="file" id="brainFileInput" accept="application/json" class="hidden">
+    </div>
+
+    <div class="card">
+      <h2>Autonomous Recurring Routines</h2>
+      <form id="routineForm" class="stack">
+        <div style="display:flex;gap:6px">
+          <select id="rtnAction" style="flex:1;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit">
+            <option value="site.health">site.health</option>
+            <option value="host.vitals">host.vitals</option>
+            <option value="ssl.health">ssl.health</option>
+            <option value="services.health">services.health</option>
+            <option value="briefing.full">briefing.full</option>
+            <option value="dream.consolidate">dream.consolidate</option>
+          </select>
+          <input id="rtnMins" type="number" min="5" max="1440" value="30" style="width:84px" placeholder="Mins">
+        </div>
+        <button class="btn-ok" type="submit">Add Recurring Routine</button>
+      </form>
+      <div id="routineList" style="margin-top:10px"><span style="color:var(--mute)">No recurring routines yet.</span></div>
     </div>
 
     <div class="card">
@@ -755,6 +777,36 @@ async function refresh() {
       fl.innerHTML = (s.facts || []).map(f => '<div class="row"><div><strong>' + esc(f.src) + ' → ' + esc(f.rel) + '</strong><small class="sub">' + esc(f.dst) + '</small></div></div>').join('') || '<span style="color:var(--mute)">No active facts yet.</span>';
     }
 
+    const sb = document.getElementById('sparkBox');
+    if (sb) {
+      const pts = s.telemetry || [];
+      if (pts.length >= 2) {
+        const w = 280, h = 44;
+        const maxM = Math.max(100, ...pts.map(p => p.mem_pct || 0));
+        const poly = pts.map((p, i) => ((i / (pts.length - 1)) * w).toFixed(1) + ',' + (h - ((p.mem_pct || 0) / maxM) * (h - 6) - 3).toFixed(1)).join(' ');
+        const lat = pts[pts.length - 1].site_ms;
+        sb.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-bottom:4px"><span>24h RAM Telemetry (' + pts.length + ' pts)</span><span>Latest Site: ' + (lat != null ? (lat + 'ms') : '-') + '</span></div><svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="' + h + '" style="display:block"><polyline fill="none" stroke="var(--teal)" stroke-width="2" points="' + poly + '"/></svg>';
+      } else {
+        sb.innerHTML = '<span style="font-size:11px;color:var(--mute)">24h telemetry warming up...</span>';
+      }
+    }
+
+    const rl = document.getElementById('routineList');
+    if (rl) {
+      rl.innerHTML = '';
+      if (!(s.routines || []).length) {
+        rl.innerHTML = '<span style="color:var(--mute)">No recurring routines yet.</span>';
+      } else {
+        for (const r of s.routines) {
+          const row = document.createElement('div'); row.className = 'row';
+          row.innerHTML = '<div><strong>' + esc(r.name) + '</strong><small class="sub">' + esc(r.action) + ' · every ' + r.interval_min + 'm · runs: ' + r.run_count + '</small></div>';
+          const del = document.createElement('button'); del.className = 'btn-del'; del.textContent = 'Delete';
+          del.onclick = async () => { try { await api('/api/routines/remove', { id: r.id }); showToast('Routine deleted'); refresh(); } catch(e){ showToast(e.message, true); } };
+          row.append(del); rl.append(row);
+        }
+      }
+    }
+
     if (Array.isArray(s.blocks)) {
       window._KRISTI_BLOCKS = s.blocks;
       const sel = document.getElementById('blockLabel');
@@ -816,6 +868,28 @@ document.getElementById('brainExportBtn').onclick = async () => {
     a.click();
     showToast('Brain backup downloaded');
   } catch (e) { showToast(e.message, true); }
+};
+document.getElementById('brainRestoreBtn').onclick = () => document.getElementById('brainFileInput').click();
+document.getElementById('brainFileInput').onchange = async e => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const json = JSON.parse(await file.text());
+    const r = await api('/api/brain/restore', json);
+    showToast('Restored: ' + (r.restored?.memories || 0) + ' mem, ' + (r.restored?.facts || 0) + ' facts');
+    refresh();
+  } catch (err) { showToast(err.message, true); }
+  e.target.value = '';
+};
+document.getElementById('routineForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const action = document.getElementById('rtnAction').value;
+    const intervalMin = Number(document.getElementById('rtnMins').value || 30);
+    await api('/api/routines/add', { name: action + ' (' + intervalMin + 'm)', action, intervalMin, notifyPush: false });
+    showToast('Routine added');
+    refresh();
+  } catch (err) { showToast(err.message, true); }
 };
 document.getElementById('runDreamBtn').onclick = async () => {
   try {
@@ -1083,7 +1157,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -1237,12 +1311,80 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             blocks: dream ? dream.getBlocks() : [],
             facts: dream ? dream.activeFacts(null, 20) : [],
             events: dream ? dream.listEvents(15) : [],
+            routines: routines ? routines.list(30) : [],
+            telemetry: telemetry ? telemetry.recent(48) : [],
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             ts: Date.now(),
           })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/telemetry') {
+          sendJson(res, 200, { points: telemetry ? telemetry.recent(120) : [] })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/routines/add') {
+          if (!routines) throw Error('ROUTINES_DISABLED')
+          const body = await readJson(req)
+          const r = routines.add({
+            name: body.name,
+            action: body.action,
+            intervalMin: body.intervalMin,
+            notifyPush: Boolean(body.notifyPush),
+          })
+          dream?.recordEvent('routine_added', { id: r.id, action: r.action, intervalMin: r.intervalMin }, 'owner')
+          sendJson(res, 200, { ok: true, routine: r })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/routines/toggle') {
+          if (!routines) throw Error('ROUTINES_DISABLED')
+          const body = await readJson(req)
+          const ok = routines.toggle(body.id, Boolean(body.enabled))
+          sendJson(res, 200, { ok })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/routines/remove') {
+          if (!routines) throw Error('ROUTINES_DISABLED')
+          const body = await readJson(req)
+          const ok = routines.remove(body.id)
+          sendJson(res, 200, { ok })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/brain/restore') {
+          const body = await readJson(req, 131072)
+          const restored = { blocks: 0, memories: 0, facts: 0, intents: 0 }
+          for (const b of (Array.isArray(body.blocks) ? body.blocks.slice(0, 10) : [])) {
+            if (!dream || !b?.label) continue
+            const scan = scanSkillSafety(String(b.value || ''))
+            if (!scan.safe) throw Error(`UNSAFE_RESTORE_BLOCK: ${scan.reasons.join(', ')}`)
+            dream.updateBlock(String(b.label), String(b.value || ''))
+            restored.blocks++
+          }
+          for (const m of (Array.isArray(body.memories) ? body.memories.slice(0, 100) : [])) {
+            if (!memory || !m?.title || !m?.body) continue
+            const scan = scanSkillSafety(`${m.title}\n${m.body}`)
+            if (!scan.safe) throw Error(`UNSAFE_RESTORE_MEMORY: ${scan.reasons.join(', ')}`)
+            memory.save({ kind: m.kind || 'semantic', title: String(m.title), body: String(m.body), origin: 'owner', importance: Number(m.importance ?? 0.7) })
+            restored.memories++
+          }
+          for (const f of (Array.isArray(body.facts) ? body.facts.slice(0, 100) : [])) {
+            if (!dream || !f?.src || !f?.rel || !f?.dst) continue
+            const scan = scanSkillSafety(`${f.src} ${f.rel} ${f.dst}`)
+            if (!scan.safe) throw Error(`UNSAFE_RESTORE_FACT: ${scan.reasons.join(', ')}`)
+            dream.assertFact({ src: String(f.src), rel: String(f.rel), dst: String(f.dst), factText: f.fact_text ? String(f.fact_text) : undefined })
+            restored.facts++
+          }
+          for (const it of (Array.isArray(body.intents) ? body.intents.slice(0, 50) : [])) {
+            if (!memory || !it?.trigger_pattern || !it?.action) continue
+            const scan = scanSkillSafety(`${it.trigger_pattern}\n${it.action}`)
+            if (!scan.safe) throw Error(`UNSAFE_RESTORE_INTENT: ${scan.reasons.join(', ')}`)
+            memory.addIntent({ id: 'int-' + Date.now().toString(36) + '-' + restored.intents, triggerPattern: String(it.trigger_pattern), action: String(it.action) })
+            restored.intents++
+          }
+          dream?.recordEvent('brain_restored', restored, 'owner')
+          sendJson(res, 200, { ok: true, restored })
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/briefing') {
@@ -1307,7 +1449,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const jarvisDeps = { queue, gate, memory, dream, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const jarvisDeps = { queue, gate, memory, dream, routines, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
           const instant = await tryJarvisInstantAction(body.text, jarvisDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'jarvis', route: instant.route, reply: instant.reply })

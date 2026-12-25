@@ -168,6 +168,35 @@ export class BriefingScheduler {
   }
 }
 
+export class VitalsTelemetry {
+  constructor(db) {
+    this.db = db
+    db.exec(`CREATE TABLE IF NOT EXISTS jarvis_telemetry (
+      ts_ms INTEGER PRIMARY KEY,
+      load1m REAL NOT NULL,
+      mem_pct INTEGER NOT NULL,
+      disk_pct INTEGER,
+      site_ms INTEGER,
+      site_ok INTEGER NOT NULL DEFAULT 1
+    )`)
+  }
+
+  record({ load1m = 0, memPct = 0, diskPct = null, siteMs = null, siteOk = true, now = Date.now() }) {
+    this.db.prepare(
+      'INSERT OR REPLACE INTO jarvis_telemetry(ts_ms, load1m, mem_pct, disk_pct, site_ms, site_ok) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(now, Number(load1m) || 0, Math.round(Number(memPct) || 0), diskPct === null || diskPct === undefined ? null : Math.round(Number(diskPct)), siteMs === null || siteMs === undefined ? null : Math.round(Number(siteMs)), siteOk ? 1 : 0)
+    const cutoff = now - 24 * 3600000
+    this.db.prepare('DELETE FROM jarvis_telemetry WHERE ts_ms < ?').run(cutoff)
+  }
+
+  recent(limit = 60) {
+    const cap = Math.max(1, Math.min(240, Number(limit) || 60))
+    return this.db.prepare(
+      'SELECT ts_ms, load1m, mem_pct, disk_pct, site_ms, site_ok FROM jarvis_telemetry ORDER BY ts_ms DESC LIMIT ?'
+    ).all(cap).reverse()
+  }
+}
+
 export function istGreeting(now = Date.now()) {
   const { istHour } = istDateAndHour(now)
   if (istHour >= 5 && istHour < 12) return 'Good morning'
@@ -304,6 +333,22 @@ export async function tryJarvisInstantAction(rawText, deps) {
     return { route: 'jarvis_remember', reply: `Yaad rakh liya (Memory #${id}): "${body.slice(0, 140)}"` }
   }
 
+  // 1b. Natural Recurring Routine Creation (checked before single-shot site/server probes): "har 30 min par site check karo"
+  const rtnMatch = raw.match(/^(?:har|every)\s+(\d{1,4})\s*(?:min(?:ute)?s?|m)\s*(?:par|pe|mein)?\s+(.+)$/i)
+  if (rtnMatch && deps.routines) {
+    const mins = Number(rtnMatch[1])
+    const desc = rtnMatch[2].trim()
+    const dLow = desc.toLowerCase()
+    const action = /\b(?:ssl|cert)\b/.test(dLow) ? 'ssl.health'
+      : /\b(?:service|systemd|nginx|postgres)\b/.test(dLow) ? 'services.health'
+      : /\b(?:site|website|kmjtechno)\b/.test(dLow) ? 'site.health'
+      : /\b(?:server|cpu|ram|disk|vitals)\b/.test(dLow) ? 'host.vitals'
+      : /\b(?:dream|memory|consolidate)\b/.test(dLow) ? 'dream.consolidate'
+      : 'briefing.full'
+    const r = deps.routines.add({ name: desc.slice(0, 60), action, intervalMin: mins, notifyPush: /\b(?:push|alert|notify|batao)\b/.test(dLow) })
+    return { route: 'jarvis_routine_add', reply: `Routine set kar diya: ${r.action} har ${r.intervalMin} min par (ID: ${r.id}).` }
+  }
+
   // 2. Full Jarvis Briefing
   if (/^(?:brief(?:ing)?|brief\s+me|daily\s+report|morning\s+brief|subah\s+ki\s+report|sab\s+kaisa\s+hai|full\s+status|jarvis\s+status|system\s+report)\b/i.test(low)) {
     const reply = await executeTierATool('briefing.full', {}, deps)
@@ -370,7 +415,15 @@ export async function tryJarvisInstantAction(rawText, deps) {
     return { route: 'jarvis_dream', reply: `Dream consolidation complete! ${res.eventsProcessed} recent events process kiye gaye.` }
   }
 
-  // 10. Natural Mission Queue: "mission lagao ...", "queue mission ..."
+  // 11. List Recurring Routines: "routines dikhao", "routines"
+  if (/^(?:routines?\s*(?:dikhao|batao|list|status)?|scheduled\s+routines?)$/i.test(low) && deps.routines) {
+    const list = deps.routines.list(10)
+    if (!list.length) return { route: 'jarvis_routines_list', reply: 'Abhi koi custom routine set nahi hai. Bol kar banao: "har 30 min par site check karo".' }
+    const lines = list.map(r => `• ${r.name} (${r.action}, har ${r.interval_min}m, runs: ${r.run_count}, ${r.enabled ? 'ON' : 'OFF'})`)
+    return { route: 'jarvis_routines_list', reply: `Active Routines (${list.length}):\n${lines.join('\n')}` }
+  }
+
+  // 12. Natural Mission Queue: "mission lagao ...", "queue mission ..."
   const misMatch = raw.match(/^(?:mission\s+lagao|queue\s+mission|task\s+lagao)\s*[:,-]?\s+(.+)$/i)
   if (misMatch && deps.queue) {
     const id = deps.queue.add(misMatch[1].trim())

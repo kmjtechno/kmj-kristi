@@ -11,10 +11,11 @@ import { ToolRegistry, Heartbeat } from './router.js'
 import { TelegramJarvis } from './telegram.js'
 import { createKristiMobileApp, APP_VERSION } from './mobile-app.js'
 import { createModelFabricAnswerFn } from './planner.js'
-import { BriefingScheduler, ProactiveWatchdog, collectLiveBriefing, probeSslCert, probeSystemdServices, readDetailedHostVitals } from './jarvis-core.js'
+import { BriefingScheduler, ProactiveWatchdog, VitalsTelemetry, collectLiveBriefing, executeTierATool, probeSslCert, probeSystemdServices, readDetailedHostVitals } from './jarvis-core.js'
 import { WebPushManager } from './web-push.js'
 import { DreamEngine } from './dream-engine.js'
 import { ProtocolBridge } from './protocols.js'
+import { RoutineEngine } from './routines.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -90,9 +91,20 @@ if (import.meta.main) {
   const dream = new DreamEngine(queue.db)
   const protocols = new ProtocolBridge(queue.db, { version: APP_VERSION })
   const briefingScheduler = new BriefingScheduler(queue.db)
+  const routines = new RoutineEngine(queue.db)
+  const telemetry = new VitalsTelemetry(queue.db)
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
+    if (res?.host) {
+      telemetry.record({
+        load1m: res.host.load1m,
+        memPct: res.host.memUsedPct,
+        diskPct: res.host.diskUsedPct,
+        siteMs: res.site?.latencyMs ?? null,
+        siteOk: Boolean(res.site?.ok),
+      })
+    }
     if (res?.notified?.length) {
       const msg = res.notified.map(a => a.message).join(' | ')
       dream.recordEvent('watchdog_alert', { alerts: res.notified }, 'watchdog')
@@ -103,6 +115,19 @@ if (import.meta.main) {
       dream.recordEvent('watchdog_resolved', { resolved: res.resolved }, 'watchdog')
       await webPush.sendAll({ title: 'Kristi Recovery', body: msg, url: '/', urgency: 'normal' }).catch(() => {})
     }
+    await routines.runDue({
+      executeAction: async action => {
+        if (action === 'dream.consolidate') {
+          const d = await dream.runDream({ memory, answerFn })
+          return `Dream: ${d.eventsProcessed} events`
+        }
+        return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), alerts: watchdog.activeAlerts })) || 'OK'
+      },
+      onNotify: async entry => {
+        dream.recordEvent('routine_ran', { id: entry.id, action: entry.action, failed: entry.failed }, 'routine')
+        await webPush.sendAll({ title: `Kristi Routine: ${entry.name}`, body: entry.result.slice(0, 180), url: '/', urgency: entry.failed ? 'high' : 'normal' }).catch(() => {})
+      },
+    }).catch(() => {})
     const due = briefingScheduler.dueSlot()
     if (due && heartbeat.mutedUntil() <= Date.now()) {
       const b = await collectLiveBriefing({
@@ -162,6 +187,8 @@ if (import.meta.main) {
       webPush,
       dream,
       protocols,
+      routines,
+      telemetry,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)
