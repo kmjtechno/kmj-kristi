@@ -1369,18 +1369,26 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       sendJson(res, 200, { version: APP_VERSION, ts: Date.now() })
       return
     }
-    if (req.method === 'GET' && url.pathname === '/robots.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
-      res.end('User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /a2a/\nAllow: /.well-known/agent-card.json\nAllow: /llms.txt\n')
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/robots.txt') {
+      const body = 'User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /a2a/\nAllow: /.well-known/agent-card.json\nAllow: /llms.txt\n'
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Content-Length': Buffer.byteLength(body) })
+      res.end(req.method === 'HEAD' ? undefined : body)
       return
     }
-    if (req.method === 'GET' && url.pathname === '/llms.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
-      res.end(buildLlmsTxtProposal() + '\n')
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/llms.txt') {
+      const body = buildLlmsTxtProposal() + '\n'
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Content-Length': Buffer.byteLength(body) })
+      res.end(req.method === 'HEAD' ? undefined : body)
       return
     }
-    if (req.method === 'GET' && url.pathname === '/.well-known/agent-card.json') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/.well-known/agent-card.json') {
       if (!protocols) { sendJson(res, 404, { error: 'A2A_NOT_ENABLED' }); return }
+      if (req.method === 'HEAD') {
+        const body = JSON.stringify(protocols.agentCard())
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) })
+        res.end()
+        return
+      }
       sendJson(res, 200, protocols.agentCard())
       return
     }
