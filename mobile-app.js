@@ -316,6 +316,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <button class="btn-chip" data-q="briefing">Briefing</button>
       <button class="btn-chip" data-q="server health">Server</button>
       <button class="btn-chip" data-q="kmjtechno.com check">Site Check</button>
+      <button class="btn-chip" data-q="ssl check">SSL</button>
+      <button class="btn-chip" data-q="services check">Services</button>
       <button class="btn-chip" data-q="kaam batao">Kaam Batao</button>
       <button class="btn-chip" data-q="vyapar">Vyapar</button>
       <button class="btn-chip" data-q="/pending">Pending</button>
@@ -358,6 +360,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <div class="grid2">
         <button class="btn-ok" id="pushEnableBtn">Enable Lock-Screen Push</button>
         <button class="btn-no" id="pushTestBtn">Send Test Alert</button>
+        <button class="btn-no" id="pushBriefBtn">Push Briefing Now</button>
+        <button class="btn-no" id="brainExportBtn">Brain Backup JSON</button>
         <button class="btn-no" id="runDreamBtn" style="grid-column:span 2">Run Dream Memory Consolidation</button>
       </div>
     </div>
@@ -772,6 +776,23 @@ document.getElementById('pushTestBtn').onclick = async () => {
     showToast('Push sent: ' + (r.sent || 0) + ' ok, ' + (r.failed || 0) + ' failed');
   } catch (e) { showToast(e.message, true); }
 };
+document.getElementById('pushBriefBtn').onclick = async () => {
+  try {
+    const r = await api('/api/briefing/push', {});
+    showToast('Briefing pushed: ' + (r.sent || 0) + ' device(s)');
+  } catch (e) { showToast(e.message, true); }
+};
+document.getElementById('brainExportBtn').onclick = async () => {
+  try {
+    const data = await api('/api/brain/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kristi-brain-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    showToast('Brain backup downloaded');
+  } catch (e) { showToast(e.message, true); }
+};
 document.getElementById('runDreamBtn').onclick = async () => {
   try {
     showToast('Running Dream consolidation...');
@@ -1176,6 +1197,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             remote: currentRemote(),
             hostVitals,
             siteProbe: watchdog?.lastSite || null,
+            services: watchdog?.lastServices || null,
+            ssl: watchdog?.lastSsl || null,
             alerts: watchdog?.activeAlerts || [],
           })
           sendJson(res, 200, {
@@ -1207,16 +1230,59 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             remote: currentRemote(),
             hostVitals,
             siteProbe,
+            services: watchdog?.lastServices || null,
+            ssl: watchdog?.lastSsl || null,
             alerts: watchdog?.activeAlerts || [],
           })
           sendJson(res, 200, briefing)
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/briefing/push') {
+          const siteProbe = await probeSite('https://kmjtechno.com')
+          if (watchdog) watchdog.lastSite = siteProbe
+          const briefing = await collectLiveBriefing({
+            queue,
+            gate,
+            memory,
+            remote: currentRemote(),
+            hostVitals,
+            siteProbe,
+            services: watchdog?.lastServices || null,
+            ssl: watchdog?.lastSsl || null,
+            alerts: watchdog?.activeAlerts || [],
+          })
+          const pushRes = webPush
+            ? await webPush.sendAll({ title: 'Kristi Live Briefing', body: briefing.headline, url: '/', urgency: 'high' })
+            : { sent: 0, failed: 0 }
+          dream?.recordEvent('briefing_pushed', { headline: briefing.headline, sent: pushRes.sent }, 'owner')
+          sendJson(res, 200, { ok: true, headline: briefing.headline, ...pushRes })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/brain/export') {
+          const memories = memory ? memory.db.prepare(
+            'SELECT id, kind, title, body, importance, created_ms FROM jarvis_memories WHERE superseded_by IS NULL ORDER BY id DESC LIMIT 200'
+          ).all() : []
+          const intents = memory ? memory.listIntents(100) : []
+          const receipts = gate ? gate.db.prepare(
+            'SELECT id, approval_id, tier, action, target, status, ts_ms FROM action_receipts ORDER BY id DESC LIMIT 100'
+          ).all() : []
+          sendJson(res, 200, {
+            version: APP_VERSION,
+            exportedAt: new Date().toISOString(),
+            blocks: dream ? dream.getBlocks() : [],
+            facts: dream ? dream.activeFacts() : [],
+            events: dream ? dream.listEvents(100) : [],
+            memories,
+            intents,
+            receipts,
+          })
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/chat') {
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const jarvisDeps = { queue, gate, memory, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const jarvisDeps = { queue, gate, memory, dream, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
           const instant = await tryJarvisInstantAction(body.text, jarvisDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'jarvis', route: instant.route, reply: instant.reply })

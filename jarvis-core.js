@@ -1,7 +1,15 @@
-// Jarvis Core: Live Host/Disk/Site Probes, Natural Hinglish Action Engine, Tier-A Auto-Executor, and Proactive Watchdog.
+// Jarvis Core v2.1: Live Host/Disk/Site/SSL/Systemd Probes, Natural Hinglish Action Engine, Tier-A Auto-Executor, Scheduled IST Briefing Push, and Proactive Watchdog.
 // Zero external dependencies; strictly read-only Tier-A probes & owner-scoped SQLite memory/queue operations.
+import { execFileSync } from 'node:child_process'
 import { statfsSync } from 'node:fs'
 import { cpus, freemem, hostname, loadavg, totalmem, uptime } from 'node:os'
+import { connect as tlsConnect } from 'node:tls'
+
+export const ALLOWED_SYSTEMD_UNITS = Object.freeze([
+  'nginx',
+  'postgresql',
+  'kmj-kristi-jarvis.service',
+])
 
 export function readDetailedHostVitals(tgActive = false) {
   const total = totalmem() || 1
@@ -63,8 +71,105 @@ export async function probePublicSite(url = 'https://kmjtechno.com', fetchImpl =
   }
 }
 
+export function probeSystemdServices(units = ALLOWED_SYSTEMD_UNITS, execImpl = execFileSync) {
+  const safeUnits = (Array.isArray(units) ? units : ALLOWED_SYSTEMD_UNITS)
+    .filter(u => ALLOWED_SYSTEMD_UNITS.includes(u))
+  const results = []
+  for (const unit of safeUnits) {
+    let state = 'unknown'
+    try {
+      state = String(execImpl('systemctl', ['is-active', unit], { encoding: 'utf8', timeout: 2000 })).trim() || 'unknown'
+    } catch (err) {
+      const out = String(err?.stdout ?? '').trim()
+      state = out || (err?.code === 'ENOENT' ? 'unavailable' : 'inactive')
+    }
+    results.push({ unit, active: state === 'active', state })
+  }
+  return {
+    units: results,
+    allActive: results.length > 0 && results.every(r => r.active),
+    checkedAt: Date.now(),
+  }
+}
+
+export function probeSslCert(host = 'kmjtechno.com', port = 443, connectImpl = tlsConnect) {
+  const cleanHost = String(host || '').trim().toLowerCase()
+  if (!/^[a-z0-9.-]{1,120}$/.test(cleanHost)) {
+    return Promise.resolve({ host: cleanHost, ok: false, daysLeft: null, error: 'INVALID_HOST', checkedAt: Date.now() })
+  }
+  return new Promise(resolve => {
+    let settled = false
+    const done = payload => {
+      if (settled) return
+      settled = true
+      resolve({ host: cleanHost, checkedAt: Date.now(), ...payload })
+    }
+    try {
+      const sock = connectImpl({ host: cleanHost, port, servername: cleanHost, rejectUnauthorized: false, timeout: 4000 }, () => {
+        try {
+          const cert = sock.getPeerCertificate()
+          sock.end()
+          if (!cert || !cert.valid_to) {
+            done({ ok: false, daysLeft: null, error: 'NO_CERT' })
+            return
+          }
+          const expMs = Date.parse(cert.valid_to)
+          const daysLeft = Number.isFinite(expMs) ? Math.floor((expMs - Date.now()) / 86400000) : null
+          const issuer = cert.issuer?.O || cert.issuer?.CN || 'unknown'
+          done({ ok: daysLeft !== null && daysLeft > 0, daysLeft, validTo: cert.valid_to, issuer })
+        } catch (err) {
+          sock.destroy()
+          done({ ok: false, daysLeft: null, error: err?.message || 'CERT_ERROR' })
+        }
+      })
+      sock.setTimeout(4000, () => { sock.destroy(); done({ ok: false, daysLeft: null, error: 'TIMEOUT' }) })
+      sock.on('error', err => { done({ ok: false, daysLeft: null, error: err?.code || 'TLS_ERROR' }) })
+    } catch (err) {
+      done({ ok: false, daysLeft: null, error: err?.message || 'TLS_INIT_ERROR' })
+    }
+  })
+}
+
+export function istDateAndHour(now = Date.now()) {
+  const istMs = now + 5.5 * 3600000
+  const d = new Date(istMs)
+  const istDate = d.toISOString().slice(0, 10)
+  const istHour = d.getUTCHours()
+  return { istDate, istHour }
+}
+
+export class BriefingScheduler {
+  constructor(db, { slots = [{ name: 'morning', hour: 9 }, { name: 'evening', hour: 21 }] } = {}) {
+    this.db = db
+    this.slots = slots
+    db.exec(`CREATE TABLE IF NOT EXISTS briefing_schedule (
+      slot_key TEXT PRIMARY KEY,
+      slot_name TEXT NOT NULL,
+      sent_at INTEGER NOT NULL
+    )`)
+  }
+
+  dueSlot(now = Date.now()) {
+    const { istDate, istHour } = istDateAndHour(now)
+    const match = this.slots.find(s => s.hour === istHour)
+    if (!match) return null
+    const key = `${istDate}:${match.name}`
+    const exists = this.db.prepare('SELECT 1 FROM briefing_schedule WHERE slot_key = ?').get(key)
+    if (exists) return null
+    return { key, slot: match.name, istDate, istHour }
+  }
+
+  markSent(slotKey, slotName, now = Date.now()) {
+    this.db.prepare('INSERT OR REPLACE INTO briefing_schedule(slot_key, slot_name, sent_at) VALUES (?, ?, ?)').run(slotKey, slotName, now)
+  }
+
+  recent(limit = 10) {
+    return this.db.prepare('SELECT slot_key, slot_name, sent_at FROM briefing_schedule ORDER BY sent_at DESC LIMIT ?').all(limit)
+  }
+}
+
 export function istGreeting(now = Date.now()) {
-  const istHour = Math.floor(((now + 5.5 * 3600000) / 3600000) % 24)
+  const { istHour } = istDateAndHour(now)
   if (istHour >= 5 && istHour < 12) return 'Good morning'
   if (istHour >= 12 && istHour < 17) return 'Good afternoon'
   if (istHour >= 17 && istHour < 22) return 'Good evening'
@@ -84,6 +189,8 @@ export async function collectLiveBriefing({
   remote = null,
   hostVitals = () => readDetailedHostVitals(false),
   siteProbe = null,
+  services = null,
+  ssl = null,
   alerts = [],
   now = Date.now(),
 }) {
@@ -106,17 +213,25 @@ export async function collectLiveBriefing({
     : (site.ok ? `kmjtechno.com: UP (${site.status}, ${site.latencyMs}ms)` : `kmjtechno.com: DOWN (${site.error || site.status})`)
   const diskLine = host.diskUsedPct !== null ? `Disk ${host.diskUsedPct}% (${host.diskFreeGb} GB free)` : 'Disk n/a'
   const fleetLine = remote ? `Fleet ${remote.online}/${remote.devices} online` : 'Local host active'
+  const svcLine = services?.units?.length
+    ? `• Services: ${services.units.map(u => `${u.unit.replace('.service', '')}=${u.state}`).join(' · ')}`
+    : null
+  const sslLine = ssl?.daysLeft !== null && ssl?.daysLeft !== undefined
+    ? ` · SSL ${ssl.daysLeft}d left`
+    : ''
 
-  const summary = [
+  const summaryLines = [
     `${greet}! Main Kristi hoon — live Jarvis briefing:`,
     `• Server (${host.hostname}): CPU load ${host.load1m}, RAM ${host.memUsedPct}% (${host.memUsedGb}/${host.memTotalGb} GB), ${diskLine}, Uptime ${fmtUptimeShort(host.uptimeMin)}`,
-    `• Website: ${siteLine} · ${fleetLine}`,
+    `• Website: ${siteLine}${sslLine} · ${fleetLine}`,
+    ...(svcLine ? [svcLine] : []),
     `• Work: ${doneJobs} done, ${runningJobs} active, ${blockedJobs} blocked · ${pendingApprovals} pending approvals`,
     activeAlerts.length ? `• Active Alerts (${activeAlerts.length}): ${activeAlerts.slice(0, 2).map(a => a.message).join(' | ')}` : '• Alerts: All systems nominal.',
-  ].join('\n')
+  ]
+  const summary = summaryLines.join('\n')
 
   const headline = health === 'nominal'
-    ? `${greet} · All systems nominal · RAM ${host.memUsedPct}%${!site.skipped && site.ok ? ` · Site ${site.latencyMs}ms` : ''}`
+    ? `${greet} · All systems nominal · RAM ${host.memUsedPct}%${!site.skipped && site.ok ? ` · Site ${site.latencyMs}ms` : ''}${sslLine}`
     : `${greet} · ${pendingApprovals ? `${pendingApprovals} approval` : ''}${blockedJobs ? ` ${blockedJobs} blocked` : ''}${activeAlerts.length ? ` ${activeAlerts.length} alert` : ''}`.trim()
 
   return {
@@ -125,13 +240,15 @@ export async function collectLiveBriefing({
     summary,
     host,
     site,
+    services: services || null,
+    ssl: ssl || null,
     counts: { doneJobs, runningJobs, blockedJobs, pendingApprovals, alerts: activeAlerts.length },
     alerts: activeAlerts,
     ts: now,
   }
 }
 
-export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, alerts = [] }) {
+export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, alerts = [] }) {
   const name = String(toolName || '').toLowerCase()
   if (name === 'host.vitals') {
     const h = hostVitals ? hostVitals() : readDetailedHostVitals(false)
@@ -145,9 +262,19 @@ export async function executeTierATool(toolName, args = {}, { queue, gate, memor
       ? `${s.url} live aur healthy hai (HTTP ${s.status}, ${s.latencyMs}ms).`
       : `Alert: ${s.url} respond nahi kar rahi (${s.error || 'HTTP ' + s.status}, ${s.latencyMs}ms).`
   }
+  if (name === 'ssl.health') {
+    const [main, kristi] = await Promise.all([probeSsl('kmjtechno.com'), probeSsl('kristi.kmjtechno.com')])
+    const fmt = c => c.ok ? `${c.host}: valid (${c.daysLeft}d left, ${c.issuer})` : `${c.host}: ERROR (${c.error || 'expired'})`
+    return `SSL Certificates — ${fmt(main)} | ${fmt(kristi)}`
+  }
+  if (name === 'services.health') {
+    const svcs = probeServices()
+    return `KMJ-elite Services: ${svcs.units.map(u => `${u.unit.replace('.service', '')}=${u.state}`).join(' · ')}`
+  }
   if (name === 'briefing.full') {
     const s = await probeSite('https://kmjtechno.com')
-    const b = await collectLiveBriefing({ queue, gate, memory, remote, hostVitals, siteProbe: s, alerts })
+    const svcs = probeServices ? probeServices() : null
+    const b = await collectLiveBriefing({ queue, gate, memory, remote, hostVitals, siteProbe: s, services: svcs, alerts })
     return b.summary
   }
   if (name === 'fleet.status') {
@@ -167,35 +294,48 @@ export async function tryJarvisInstantAction(rawText, deps) {
   if (!raw) return null
   const low = raw.toLowerCase()
 
-  // 1. Natural memory capture: "yaad rakho ...", "remember ...", "note karo ..."
+  // 1. Natural memory + bi-temporal fact capture: "yaad rakho ...", "remember ...", "note karo ..."
   const memMatch = raw.match(/^(?:yaad\s+rakho|yaad\s+rakhna|remember(?:\s+that)?|note\s+karo|save\s+note)\s*[:,-]?\s+(.+)$/i)
   if (memMatch && deps.memory) {
     const body = memMatch[1].trim()
     const title = body.split(/[.!?\n]/)[0].slice(0, 60) || 'Owner Note'
     const id = deps.memory.save({ kind: 'semantic', title, body, origin: 'owner', importance: 0.85 })
+    try { deps.dream?.assertFact({ src: 'owner', rel: title.toLowerCase().slice(0, 48), dst: body.slice(0, 220), factText: body.slice(0, 300) }) } catch {}
     return { route: 'jarvis_remember', reply: `Yaad rakh liya (Memory #${id}): "${body.slice(0, 140)}"` }
   }
 
-  // 2. Full Jarvis Briefing: "briefing", "brief me", "subah ki report", "sab kaisa hai", "daily report", "jarvis status"
+  // 2. Full Jarvis Briefing
   if (/^(?:brief(?:ing)?|brief\s+me|daily\s+report|morning\s+brief|subah\s+ki\s+report|sab\s+kaisa\s+hai|full\s+status|jarvis\s+status|system\s+report)\b/i.test(low)) {
     const reply = await executeTierATool('briefing.full', {}, deps)
     return { route: 'jarvis_briefing', reply }
   }
 
-  // 3. Live Host Vitals: "cpu", "ram", "disk", "server health", "server kaisa hai", "vitals"
+  // 3. Live Host Vitals
   if (/^(?:server(?:\s+health|\s+status|\s+kaisa\s+hai)?|vitals|host\s+vitals|cpu|ram|disk|memory\s+usage|storage)\b/i.test(low) || /\b(?:cpu|ram|disk\s+space|storage)\s+(?:batao|check|kitna|status)\b/i.test(low)) {
     const reply = await executeTierATool('host.vitals', {}, deps)
     return { route: 'jarvis_vitals', reply }
   }
 
-  // 4. Live Website Check: "kmjtechno.com", "website check", "site check", "site chal rahi hai"
+  // 4. SSL Certificate Expiry Check
+  if (/^(?:ssl|cert|certificate)\b/i.test(low) || /\b(?:ssl|certificate)\s+(?:check|status|expiry|valid|batao)\b/i.test(low)) {
+    const reply = await executeTierATool('ssl.health', {}, deps)
+    return { route: 'jarvis_ssl_health', reply }
+  }
+
+  // 5. Systemd Services Health Check
+  if (/^(?:services?|systemd|nginx|postgres(?:ql)?)\s*(?:check|status|health|batao)?$/i.test(low)) {
+    const reply = await executeTierATool('services.health', {}, deps)
+    return { route: 'jarvis_services_health', reply }
+  }
+
+  // 6. Live Website Check
   if (/\b(?:kmjtechno\.com|website|site)\b/i.test(low) && /\b(?:check|status|up|down|live|chal|health|ping|open|batao)\b/i.test(low)) {
     const target = /kristi\.kmjtechno\.com/i.test(low) ? 'https://kristi.kmjtechno.com' : 'https://kmjtechno.com'
     const reply = await executeTierATool('site.health', { url: target }, deps)
     return { route: 'jarvis_site_health', reply }
   }
 
-  // 5. Natural Mission Queue: "mission lagao ...", "queue mission ..."
+  // 7. Natural Mission Queue
   const misMatch = raw.match(/^(?:mission\s+lagao|queue\s+mission|task\s+lagao)\s*[:,-]?\s+(.+)$/i)
   if (misMatch && deps.queue) {
     const id = deps.queue.add(misMatch[1].trim())
@@ -206,13 +346,18 @@ export async function tryJarvisInstantAction(rawText, deps) {
 }
 
 export class ProactiveWatchdog {
-  constructor({ queue, gate = null, heartbeat = null, hostVitals = () => readDetailedHostVitals(false), probeSite = probePublicSite } = {}) {
+  constructor({ queue, gate = null, heartbeat = null, hostVitals = () => readDetailedHostVitals(false), probeSite = probePublicSite, probeServices = null, probeSsl = null } = {}) {
     this.queue = queue
     this.gate = gate
     this.heartbeat = heartbeat
     this.hostVitals = hostVitals
     this.probeSite = probeSite
+    this.probeServices = probeServices
+    this.probeSsl = probeSsl
     this.lastSite = null
+    this.lastServices = null
+    this.lastSsl = null
+    this.lastSslCheckMs = 0
     this.activeAlerts = []
   }
 
@@ -235,6 +380,29 @@ export class ProactiveWatchdog {
       alerts.push({ id: 'site_down', severity: 'P0', message: `kmjtechno.com unreachable (${site.error || 'HTTP ' + site.status})` })
     }
 
+    if (typeof this.probeServices === 'function') {
+      const svcs = this.probeServices()
+      this.lastServices = svcs
+      for (const u of svcs.units || []) {
+        if (!u.active && u.state !== 'unavailable') {
+          alerts.push({ id: `svc_${u.unit}`, severity: 'P0', message: `Service ${u.unit} is ${u.state}` })
+        }
+      }
+    }
+
+    if (typeof this.probeSsl === 'function' && (now - this.lastSslCheckMs) >= 6 * 3600000) {
+      this.lastSslCheckMs = now
+      const cert = await this.probeSsl('kristi.kmjtechno.com')
+      this.lastSsl = cert
+      if (!cert.ok || (cert.daysLeft !== null && cert.daysLeft < 14)) {
+        alerts.push({
+          id: 'ssl_expiry',
+          severity: cert.daysLeft !== null && cert.daysLeft < 3 ? 'P0' : 'P1',
+          message: `SSL ${cert.host} ${cert.ok ? `expires in ${cert.daysLeft}d` : (cert.error || 'invalid')}`,
+        })
+      }
+    }
+
     const blocked = this.queue ? this.queue.list().filter(j => j.state === 'blocked' || j.state === 'failed') : []
     if (blocked.length > 0) {
       alerts.push({ id: 'blocked_jobs', severity: 'P2', message: `${blocked.length} mission(s) blocked/failed` })
@@ -248,6 +416,6 @@ export class ProactiveWatchdog {
       }
     }
     this.activeAlerts = alerts
-    return { host, site, alerts, notified }
+    return { host, site, services: this.lastServices, ssl: this.lastSsl, alerts, notified }
   }
 }

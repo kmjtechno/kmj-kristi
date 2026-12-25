@@ -1,14 +1,15 @@
 # Kristi · KMJ TECHNO
 
-Private single-owner autonomous assistant & installable Mobile App (PWA), **v1.0.0**. Node.js 24 ESM, zero npm dependencies (`node:sqlite` WAL + FTS5, `node:crypto`, `node:http`).
+Private single-owner Jarvis-class autonomous assistant & installable Mobile App (PWA), **v2.1**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget**.
 
-## v1.0.0 Production Capabilities
+## v2.0 & v2.1 Frontier Capabilities
 
-- **Installable Mobile App (`mobile-app.js`)**: KMJ Main Platform dark theme (`#12151f`, KMJ Red `#e13242`, `#d72438 -> #566eae`), 4-tab native PWA (`Chat`, `Control`, `Approve`, `Memory`), exact `192x192` & `512x512` PNG icons, Hinglish Voice Mic + TTS, toast feedback, multi-turn chat history, and session lock.
-- **$0/Month AI Planner (`planner.js`)**: Strict-free-cloud KMJ ModelFabric admission ticket protocol (`modelfabric-auto`) with 1-shot 429/502/503 retry, Groq fallback, and graceful Hinglish local fallback.
-- **Unified Daemon (`telegram-daemon.js`)**: Serves the Mobile App (`127.0.0.1:18744`), runs a built-in 3s background mission worker, streams live `KMJ-elite` host vitals, and optionally runs the Telegram 1-tap approval bot.
+- **Zero-Dep Lock-Screen Web Push (`web-push.js`)**: Pure `node:crypto` RFC 8292 VAPID (ES256 `ieee-p1363`) + RFC 8291 `aes128gcm` encryption with `Urgency: high` for Android Doze bypass, wired to `ProactiveWatchdog`, Tier-C approvals, and Scheduled IST Morning/Evening Briefings.
+- **Dream Memory Engine & Security (`dream-engine.js`, `planner.js`)**: Prompt-cached Frozen Memory Blocks (`owner_profile` 1,375 chars / `active_memory` 2,200 chars), Bi-Temporal SQLite Edges (`valid_to` non-destructive invalidation), Append-Only Event Stream, 6-hour Dream Consolidation, Static Skill/Memory Safety Scanner, and `<evidence trust="untrusted">` XML wrapping.
+- **Autonomous Infrastructure Guard (`jarvis-core.js`)**: Live `KMJ-elite` CPU/RAM/Disk/Uptime vitals, HTTPS site probes (`kmjtechno.com`), pure `node:tls` SSL certificate expiry checks (`<14d` alert), read-only allowlisted `systemd` service health (`nginx`, `postgresql`, `kmj-kristi-jarvis.service`), Scheduled IST Briefings (`09:00` / `21:00`), and 0-token Hinglish instant commands.
+- **Stateless MCP 2026-07-28 & Linux Foundation A2A v1.0 (`protocols.js`)**: Public `GET /.well-known/agent-card.json`, authenticated `POST /a2a/message:send`, `GET /a2a/tasks`, `POST /a2a/tasks/:id:cancel`, and `POST /mcp` (`server/discover`, deterministic `tools/list`, MRTR `input_required`, strict `Origin` 403 validation).
+- **Installable Mobile App & Auto-Update (`mobile-app.js`)**: KMJ Main Platform dark theme (`#12151f`, KMJ Red `#e13242`), Hands-Free Jarvis Voice Orb, Live Briefing HUD, automatic PWA self-update via `/api/version` + dynamic Service Worker cache, and secret-free `GET /api/brain/export` Brain Backup.
 - **ADR-005 Tier A–D Governance (`governance.js`)**: Cryptographic HMAC 1-tap approvals, immutable audit receipts, StuckDetector, and CaMeL taint protection.
-- **Pure-SQLite Memory & 0-Token Standing Intents (`memory.js`, `router.js`)**: FTS5 BM25 recall, CRUD delete, armed standing intents, and Alertmanager-style mute/unmute heartbeat.
 
 ## First run
 

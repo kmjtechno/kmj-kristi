@@ -11,7 +11,7 @@ import { ToolRegistry, Heartbeat } from './router.js'
 import { TelegramJarvis } from './telegram.js'
 import { createKristiMobileApp, APP_VERSION } from './mobile-app.js'
 import { createModelFabricAnswerFn } from './planner.js'
-import { ProactiveWatchdog, readDetailedHostVitals } from './jarvis-core.js'
+import { BriefingScheduler, ProactiveWatchdog, collectLiveBriefing, probeSslCert, probeSystemdServices, readDetailedHostVitals } from './jarvis-core.js'
 import { WebPushManager } from './web-push.js'
 import { DreamEngine } from './dream-engine.js'
 import { ProtocolBridge } from './protocols.js'
@@ -20,9 +20,11 @@ import { monitor } from './monitor.js'
 
 export function registerDefaultTools(registry) {
   const defaults = [
-    { name: 'briefing.full', tier: 'A', description: 'Run full live Jarvis briefing across server vitals, kmjtechno.com, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai jarvis' },
+    { name: 'briefing.full', tier: 'A', description: 'Run full live Jarvis briefing across server vitals, kmjtechno.com, services, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai jarvis' },
     { name: 'host.vitals', tier: 'A', description: 'Read live KMJ-elite CPU load, RAM, disk usage, and uptime', keywords: 'server host cpu ram disk storage memory vitals health' },
     { name: 'site.health', tier: 'A', description: 'Probe live HTTPS status and response latency of kmjtechno.com', keywords: 'website site kmjtechno ping live up down latency' },
+    { name: 'ssl.health', tier: 'A', description: 'Check live TLS SSL certificate expiry days for kmjtechno.com and kristi.kmjtechno.com', keywords: 'ssl cert certificate tls expiry valid https' },
+    { name: 'services.health', tier: 'A', description: 'Check read-only systemd health of nginx, postgresql, and kmj-kristi-jarvis', keywords: 'services systemd nginx postgres postgresql daemon health' },
     { name: 'fleet.status', tier: 'A', description: 'Read CodeBridge fleet online status and queue counts', keywords: 'fleet devices pc online queue status' },
     { name: 'platform.business', tier: 'A', description: 'Read Main Platform revenue, orders, and license counts', keywords: 'vyapar kamai revenue orders licenses business' },
     { name: 'code.worktree_fix', tier: 'B', description: 'Create isolated git worktree fix and run tests', keywords: 'bug fix code patch test pr worktree' },
@@ -81,10 +83,13 @@ if (import.meta.main) {
     gate,
     heartbeat,
     hostVitals: () => readHostVitals(tgActive),
+    probeServices: probeSystemdServices,
+    probeSsl: probeSslCert,
   })
   const webPush = new WebPushManager(queue.db)
   const dream = new DreamEngine(queue.db)
   const protocols = new ProtocolBridge(queue.db, { version: APP_VERSION })
+  const briefingScheduler = new BriefingScheduler(queue.db)
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -92,6 +97,25 @@ if (import.meta.main) {
       const msg = res.notified.map(a => a.message).join(' | ')
       dream.recordEvent('watchdog_alert', { alerts: res.notified }, 'watchdog')
       await webPush.sendAll({ title: 'Kristi Alert', body: msg, url: '/', urgency: 'high' }).catch(() => {})
+    }
+    const due = briefingScheduler.dueSlot()
+    if (due && heartbeat.mutedUntil() <= Date.now()) {
+      const b = await collectLiveBriefing({
+        queue,
+        gate,
+        memory,
+        remote: currentRemote(),
+        hostVitals: () => readHostVitals(tgActive),
+        siteProbe: watchdog.lastSite,
+        services: watchdog.lastServices,
+        ssl: watchdog.lastSsl,
+        alerts: watchdog.activeAlerts,
+      }).catch(() => null)
+      if (b) {
+        briefingScheduler.markSent(due.key, due.slot)
+        dream.recordEvent('scheduled_briefing', { slot: due.slot, headline: b.headline }, 'scheduler')
+        await webPush.sendAll({ title: `Kristi ${due.slot === 'morning' ? 'Morning' : 'Evening'} Briefing`, body: b.headline, url: '/', urgency: 'normal' }).catch(() => {})
+      }
     }
   }
   runWatchdog()
