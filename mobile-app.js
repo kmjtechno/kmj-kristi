@@ -10,6 +10,8 @@ import { planWithModelFabric } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 import { scanSkillSafety } from './dream-engine.js'
 import { executeApprovedAction } from './action-executor.js'
+import { buildLlmsTxtProposal } from './growth-engine.js'
+import { DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -209,41 +211,51 @@ button:active{transform:scale(.98);filter:brightness(.94)}
 input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0}
 input:focus,textarea:focus{outline:2px solid rgba(225,50,66,.6);outline-offset:1px}
 .composer input{flex:1}
-nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:60px;background:rgba(18,21,31,.98);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
-nav.tabs button{background:none;color:var(--mute);border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;padding:4px}
-nav.tabs button.active{color:#f16c7a}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:62px;background:rgba(14,17,26,.96);backdrop-filter:blur(16px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{background:none;color:var(--mute);border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;padding:4px;position:relative;transition:color .2s,transform .18s}
+nav.tabs button.active{color:#ff5b6b;transform:translateY(-1px)}
+nav.tabs button.active::after{content:'';position:absolute;top:0;left:22%;right:22%;height:2px;border-radius:0 0 4px 4px;background:linear-gradient(90deg,var(--red),var(--indigo))}
 nav.tabs button span.ic{font-size:18px;line-height:1}
-.pill-cnt{background:var(--red);color:#fff;border-radius:999px;padding:0 5px;font-size:10px;margin-left:3px}
+.pill-cnt{background:var(--red);color:#fff;border-radius:999px;padding:0 5px;font-size:10px;margin-left:2px}
 .hidden{display:none !important}
-.stack{display:flex;flex-direction:column;gap:8px}
+.stack{display:flex;flex-direction:column;gap:10px}
+section.stack{animation:tabEnter .26s cubic-bezier(.2,.8,.2,1)}
+@keyframes tabEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cardGlow{0%,100%{box-shadow:inset 0 1px 0 var(--hi),0 14px 36px rgba(0,0,0,.28)}50%{box-shadow:inset 0 1px 0 rgba(225,50,66,.22),0 18px 44px rgba(225,50,66,.12)}}
+@keyframes waveRing{0%{transform:scale(.88);opacity:.75}70%{transform:scale(1.22);opacity:.12}100%{transform:scale(1.28);opacity:0}}
 small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-break:break-word}
-.sheet{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;padding:16px}
-.sheet-box{width:100%;max-width:480px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
-.toast{position:fixed;bottom:124px;left:50%;transform:translateX(-50%);z-index:60;background:var(--card);border:1px solid var(--teal);color:var(--ink);padding:9px 14px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.45);max-width:90vw;text-align:center}
+.sheet{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.65);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.sheet-box{width:100%;max-width:480px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;animation:tabEnter .22s ease-out}
+.toast{position:fixed;bottom:126px;left:50%;transform:translateX(-50%);z-index:60;background:rgba(28,33,48,.96);backdrop-filter:blur(12px);border:1px solid var(--teal);color:var(--ink);padding:9px 16px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.45);max-width:90vw;text-align:center}
 .toast.err{border-color:var(--red);color:#fca5a5}
 .msg.typing{opacity:.75;font-style:italic}
 .btn-del{background:rgba(225,50,66,.12);color:#fca5a5;border:1px solid rgba(225,50,66,.35);font-size:11px;padding:4px 8px;border-radius:8px;flex-shrink:0}
-.hud{background:linear-gradient(145deg,rgba(28,33,48,.96),rgba(22,27,40,.96));border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;box-shadow:inset 0 1px 0 var(--hi),0 14px 36px rgba(0,0,0,.28)}
+.hud{background:linear-gradient(145deg,rgba(28,33,48,.95),rgba(19,24,38,.96));border:1px solid rgba(225,50,66,.28);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;animation:cardGlow 5.5s ease-in-out infinite}
 .hud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hud-line{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);min-width:0}
-.dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;background:var(--teal);box-shadow:0 0 10px var(--teal)}
-.dot.attention{background:var(--amber);box-shadow:0 0 10px var(--amber)}
-.dot.alert{background:var(--red);box-shadow:0 0 12px var(--red)}
+.dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;background:var(--teal);box-shadow:0 0 12px var(--teal);animation:orbPulse 2.4s ease-in-out infinite}
+.dot.attention{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+.dot.alert{background:var(--red);box-shadow:0 0 14px var(--red)}
 .hud-actions{display:flex;gap:8px}
-.hud-actions button{flex:1;padding:8px 10px;font-size:12px}
+.hud-actions button{flex:1;padding:9px 10px;font-size:12px}
 .alert-strip{background:rgba(225,50,66,.14);border:1px solid rgba(225,50,66,.45);color:#fca5a5;border-radius:10px;padding:7px 10px;font-size:12px}
-.jarvis-modal{position:fixed;inset:0;z-index:70;background:radial-gradient(circle at 50% 38%,rgba(225,50,66,.18),rgba(18,21,31,.98) 65%);backdrop-filter:blur(18px);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:42px 20px 36px;text-align:center}
-.orb-wrap{position:relative;width:168px;height:168px;display:flex;align-items:center;justify-content:center;margin:20px 0}
-.orb-ring{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(225,50,66,.45);animation:orbPulse 2.2s ease-in-out infinite}
-.orb-ring.r2{inset:14px;border-color:rgba(86,110,174,.55);animation-delay:.5s}
-.orb-core{width:110px;height:110px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff6b78,#e13242 52%,#566eae 100%);box-shadow:0 0 42px rgba(225,50,66,.65),inset 0 2px 12px rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.08em;font-size:13px;color:#fff;transition:transform .25s,box-shadow .25s}
-.jarvis-modal.listening .orb-core{transform:scale(1.08);box-shadow:0 0 60px rgba(225,50,66,.88)}
-.jarvis-modal.thinking .orb-core{background:radial-gradient(circle at 35% 30%,#8ea6eb,#566eae 55%,#ae182b 100%);animation:orbSpin 1.4s linear infinite}
-.jarvis-modal.speaking .orb-core{background:radial-gradient(circle at 35% 30%,#5eead4,#14b8a6 55%,#566eae 100%);box-shadow:0 0 56px rgba(20,184,166,.7)}
-@keyframes orbPulse{0%,100%{transform:scale(.95);opacity:.55}50%{transform:scale(1.09);opacity:1}}
-@keyframes orbSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
-.jv-status{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#f16c7a;font-weight:700}
-.jv-text{max-width:440px;font-size:15px;color:var(--ink);line-height:1.5;min-height:64px;white-space:pre-wrap}
+.score-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.score-box{background:linear-gradient(145deg,var(--card2),rgba(28,33,48,.8));border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.score-box strong{display:block;font-size:22px;font-weight:800;line-height:1.1;background:linear-gradient(135deg,#fff,#14b8a6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.score-box span{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.voice-modal{position:fixed;inset:0;z-index:70;background:radial-gradient(circle at 50% 36%,rgba(225,50,66,.22),rgba(14,17,26,.98) 64%);backdrop-filter:blur(22px);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:42px 20px 36px;text-align:center}
+.orb-wrap{position:relative;width:186px;height:186px;display:flex;align-items:center;justify-content:center;margin:16px 0;cursor:pointer}
+.orb-ring{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(225,50,66,.5);animation:waveRing 2.6s cubic-bezier(.2,.6,.4,1) infinite}
+.orb-ring.r2{inset:12px;border-color:rgba(86,110,174,.55);animation-delay:.7s}
+.orb-ring.r3{inset:24px;border-color:rgba(20,184,166,.45);animation-delay:1.4s}
+.orb-core{width:112px;height:112px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#ff6b78,#e13242 52%,#1c2130 100%);box-shadow:0 0 48px rgba(225,50,66,.65),inset 0 2px 14px rgba(255,255,255,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:800;letter-spacing:.08em;font-size:11px;color:#fff;transition:transform .25s,box-shadow .25s}
+.orb-core img{width:40px;height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.25)}
+.voice-modal.listening .orb-core{transform:scale(1.1);box-shadow:0 0 68px rgba(225,50,66,.92)}
+.voice-modal.thinking .orb-core{background:radial-gradient(circle at 32% 28%,#8ea6eb,#566eae 55%,#ae182b 100%);animation:orbPulse 1.1s ease-in-out infinite}
+.voice-modal.speaking .orb-core{background:radial-gradient(circle at 32% 28%,#5eead4,#14b8a6 55%,#566eae 100%);box-shadow:0 0 62px rgba(20,184,166,.78)}
+@keyframes orbPulse{0%,100%{transform:scale(.95);opacity:.7}50%{transform:scale(1.08);opacity:1}}
+.kv-status{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#ff6b78;font-weight:800}
+.kv-text{max-width:440px;font-size:15px;color:var(--ink);line-height:1.5;min-height:64px;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -251,7 +263,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
   <div class="brand">
     <img src="/icon-192.png" alt="KMJ TECHNO">
     <div class="brand-txt">
-      <strong>Kristi</strong>
+      <strong>Kristi AI</strong>
       <span>KMJ TECHNO</span>
     </div>
   </div>
@@ -266,7 +278,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 
 <div id="installSheet" class="sheet hidden">
   <div class="sheet-box stack">
-    <h2>Install Kristi App</h2>
+    <h2>Install Kristi AI App</h2>
     <div style="font-size:14px;color:var(--ink)">
       Android Chrome mein upar right side ke <strong>&#8942; (3 dots)</strong> menu par tap karein aur <strong>"Install app"</strong> ya <strong>"Add to Home screen"</strong> chunein.
     </div>
@@ -275,20 +287,21 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
   </div>
 </div>
 
-<div id="jarvisModal" class="jarvis-modal hidden">
+<div id="kristiVoiceModal" class="voice-modal hidden">
   <div class="stack" style="align-items:center">
-    <div class="jv-status" id="jvStatus">KRISTI LIVE VOICE</div>
-    <small class="sub" id="jvSub">Hands-free Hinglish / English mode</small>
+    <div class="kv-status" id="kvStatus">KRISTI AI LIVE VOICE</div>
+    <small class="sub" id="kvSub">Hands-free Hinglish / English neural assistant</small>
   </div>
-  <div class="orb-wrap" id="jvOrbBtn">
+  <div class="orb-wrap" id="kvOrbBtn">
     <div class="orb-ring"></div>
     <div class="orb-ring r2"></div>
-    <div class="orb-core">KRISTI</div>
+    <div class="orb-ring r3"></div>
+    <div class="orb-core"><img src="/icon-192.png" alt="KMJ"><span>KRISTI AI</span></div>
   </div>
-  <div class="jv-text" id="jvText">Tap the orb or speak: "Briefing", "Server health", "Site check", "Yaad rakho..."</div>
+  <div class="kv-text" id="kvText">Tap the orb or speak: "Briefing", "SEO check", "Marketing draft...", "Server health", "Yaad rakho..."</div>
   <div class="btn-row" style="width:100%;max-width:340px">
-    <button class="btn-ok" id="jvListenBtn">Speak Now</button>
-    <button class="btn-no" id="jvCloseBtn">Exit</button>
+    <button class="btn-ok" id="kvListenBtn">Speak Now</button>
+    <button class="btn-no" id="kvCloseBtn">Exit</button>
   </div>
 </div>
 
@@ -296,35 +309,81 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
   <section id="authCard" class="card hidden">
     <h2>Owner Access Key</h2>
     <form id="authForm" style="display:flex;gap:8px">
-      <input id="tokInput" type="password" placeholder="Paste Kristi app access key" required>
+      <input id="tokInput" type="password" placeholder="Paste Kristi AI app access key" required>
       <button class="btn-ok" type="submit" style="flex:0">Unlock</button>
     </form>
   </section>
 
-  <!-- TAB 1: CHAT + JARVIS HUD + VOICE -->
+  <!-- TAB 1: CHAT + KRISTI LIVE HUD + VOICE -->
   <section id="tab-chat" class="stack">
-    <div class="hud" id="jarvisHud">
+    <div class="hud" id="kristiHud">
       <div class="hud-top">
-        <div class="hud-line"><span class="dot" id="hudDot"></span><span id="hudHeadline">Kristi Jarvis HUD connecting...</span></div>
+        <div class="hud-line"><span class="dot" id="hudDot"></span><span id="hudHeadline">Kristi AI Command HUD connecting...</span></div>
       </div>
       <div id="hudAlert" class="alert-strip hidden"></div>
       <div class="hud-actions">
-        <button class="btn-ok" id="jarvisVoiceBtn">Jarvis Voice Mode</button>
+        <button class="btn-ok" id="kristiVoiceBtn">Kristi Live Voice</button>
         <button class="btn-no" id="briefMeBtn">Brief Me</button>
       </div>
     </div>
     <div class="chips">
       <button class="btn-chip" data-q="briefing">Briefing</button>
+      <button class="btn-chip" data-q="seo check">SEO &amp; GEO</button>
+      <button class="btn-chip" data-q="marketing draft KMJ TECHNO Cloud & AI Suite">Marketing</button>
       <button class="btn-chip" data-q="server health">Server</button>
       <button class="btn-chip" data-q="kmjtechno.com check">Site Check</button>
       <button class="btn-chip" data-q="ssl check">SSL</button>
       <button class="btn-chip" data-q="services check">Services</button>
-      <button class="btn-chip" data-q="kaam batao">Kaam Batao</button>
-      <button class="btn-chip" data-q="vyapar">Vyapar</button>
-      <button class="btn-chip" data-q="/pending">Pending</button>
+      <button class="btn-chip" data-q="outbox">Outbox</button>
       <button class="btn-chip" id="clearChatBtn">Clear</button>
     </div>
     <div class="card chat-box" id="chatLog"></div>
+  </section>
+
+  <!-- TAB 2: AUTONOMOUS GROWTH (SEO + GEO + MARKETING + KRISTI EMAIL) -->
+  <section id="tab-growth" class="stack hidden">
+    <div class="card">
+      <h2>SEO &amp; GEO (AI Search) Intelligence <span id="growthUrlBadge" class="badge">kmjtechno.com</span></h2>
+      <div class="score-grid">
+        <div class="score-box"><strong id="gSeo">-</strong><span>SEO Score</span></div>
+        <div class="score-box"><strong id="gGeo">-</strong><span>GEO Score</span></div>
+        <div class="score-box"><strong id="gOverall">-</strong><span>Overall</span></div>
+      </div>
+      <div class="grid2">
+        <button class="btn-ok" id="runGrowthAuditBtn">Run Live SEO/GEO Audit</button>
+        <button class="btn-no" id="copyLlmsBtn">Copy /llms.txt Plan</button>
+      </div>
+      <div id="growthFixes" style="margin-top:10px"><span style="color:var(--mute)">Tap "Run Live SEO/GEO Audit" to scan kmjtechno.com.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Autonomous Marketing Studio</h2>
+      <form id="campaignForm" class="stack">
+        <div style="display:flex;gap:6px">
+          <input id="cmpTopic" placeholder="Campaign topic (e.g. KMJ OmniDesk Launch)" required style="flex:1">
+          <select id="cmpChannel" style="width:118px">
+            <option value="email">Email</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="blog">Blog</option>
+            <option value="seo_landing">SEO Page</option>
+          </select>
+        </div>
+        <button class="btn-ok" type="submit">Generate Marketing Draft</button>
+      </form>
+      <div id="campaignList" style="margin-top:10px"><span style="color:var(--mute)">No marketing campaigns drafted yet.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Kristi Email Desk <span id="kristiEmailBadge" class="badge">kristi@kmjtechno.com</span></h2>
+      <form id="mailQueueForm" class="stack">
+        <input id="mailTo" type="email" placeholder="Recipient email (e.g. partner@company.com)" required>
+        <input id="mailSubj" placeholder="Email subject" required>
+        <textarea id="mailBody" rows="3" placeholder="Email message from Kristi AI (requires 1-tap approval before send)..." required></textarea>
+        <button class="btn-ok" type="submit">Queue Email (1-Tap Approval)</button>
+      </form>
+      <div id="mailOutboxList" style="margin-top:10px"><span style="color:var(--mute)">Outbox empty.</span></div>
+    </div>
   </section>
 
   <!-- TAB 2: CONTROL CENTER -->
@@ -377,6 +436,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <div style="display:flex;gap:6px">
           <select id="rtnAction" style="flex:1;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit">
             <option value="site.health">site.health</option>
+            <option value="growth.audit">growth.audit (SEO &amp; GEO)</option>
             <option value="host.vitals">host.vitals</option>
             <option value="ssl.health">ssl.health</option>
             <option value="services.health">services.health</option>
@@ -484,6 +544,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 
 <nav class="tabs">
   <button class="active" data-tab="chat"><span class="ic">&#128172;</span><span>Chat</span></button>
+  <button data-tab="growth"><span class="ic">&#128640;</span><span>Growth</span></button>
   <button data-tab="control"><span class="ic">&#9889;</span><span>Control</span></button>
   <button data-tab="approvals"><span class="ic">&#128737;</span><span>Approve<span id="navBadge" class="pill-cnt hidden">0</span></span></button>
   <button data-tab="memory"><span class="ic">&#129504;</span><span>Memory</span></button>
@@ -629,7 +690,7 @@ function addMsg(text, cls) {
 document.getElementById('clearChatBtn').onclick = () => { localStorage.removeItem(CHAT_KEY); renderChat(); };
 
 function switchTab(name) {
-  ['chat','control','approvals','memory'].forEach(t => {
+  ['chat','growth','control','approvals','memory'].forEach(t => {
     document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
   });
   document.getElementById('composerBar').classList.toggle('hidden', name !== 'chat');
@@ -770,6 +831,46 @@ async function refresh() {
         badges.push('<span class="badge" style="color:' + (s.briefing.ssl.daysLeft < 14 ? 'var(--amber)' : 'var(--teal)') + '">SSL: ' + esc(s.briefing.ssl.daysLeft) + 'd</span>');
       }
       ss.innerHTML = badges.join('');
+    }
+
+    if (s.kristiEmail) {
+      const keb = document.getElementById('kristiEmailBadge');
+      if (keb) keb.textContent = s.kristiEmail;
+    }
+    const gLat = s.growth?.latest || null;
+    if (gLat) {
+      document.getElementById('gSeo').textContent = gLat.seoScore + '/100';
+      document.getElementById('gGeo').textContent = gLat.geoScore + '/100';
+      document.getElementById('gOverall').textContent = gLat.overallScore + '/100';
+      const gf = document.getElementById('growthFixes');
+      if (gf) {
+        gf.innerHTML = (gLat.fixes || []).slice(0, 6).map(f => '<div class="row"><div><strong>[' + esc(f.area) + '] ' + esc(f.title) + '</strong><small class="sub">' + esc(f.action) + '</small></div><span class="badge">' + esc(f.priority) + '</span></div>').join('') || '<span style="color:var(--teal)">All SEO &amp; GEO checks passing!</span>';
+      }
+    }
+    const cl = document.getElementById('campaignList');
+    if (cl) {
+      cl.innerHTML = '';
+      const camps = s.growth?.campaigns || [];
+      if (!camps.length) {
+        cl.innerHTML = '<span style="color:var(--mute)">No marketing campaigns drafted yet.</span>';
+      } else {
+        for (const c of camps.slice(0, 6)) {
+          const row = document.createElement('div'); row.className = 'row';
+          row.innerHTML = '<div><strong>' + esc(c.title) + '</strong><small class="sub">' + esc(c.channel) + ' · ' + esc(c.status) + '</small></div>';
+          const useBtn = document.createElement('button'); useBtn.className = 'btn-chip'; useBtn.textContent = 'Email';
+          useBtn.onclick = () => {
+            document.getElementById('mailSubj').value = c.title;
+            document.getElementById('mailBody').value = c.copyText;
+            showToast('Draft loaded into Kristi Email Desk');
+          };
+          row.append(useBtn); cl.append(row);
+        }
+      }
+    }
+    const ol = document.getElementById('mailOutboxList');
+    if (ol) {
+      const mails = s.mailOutbox || [];
+      ol.innerHTML = mails.slice(0, 8).map(m => '<div class="row"><div><strong>' + esc(m.to) + '</strong><small class="sub">' + esc(m.subject) + (m.error ? (' — ' + esc(m.error)) : '') + '</small></div><span class="badge st-' + esc(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'failed' : 'queued') + '">' + esc(m.status) + '</span></div>').join('') || '<span style="color:var(--mute)">Outbox empty.</span>';
     }
 
     const fl = document.getElementById('factsList');
@@ -981,7 +1082,7 @@ document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => se
 // Control Center actions
 document.getElementById('actFleet').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'fleet.read_queue' }); showToast('Fleet check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('actStatus').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'status' }); showToast('Status check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
-document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kmj-kristi-jarvis.service', diffSummary: 'Owner mobile requested service restart' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
+document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kristi-service', diffSummary: 'Owner mobile requested Kristi service restart' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('actDeploy').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'prod.activate', target: 'kmj-main-platform', diffSummary: 'Owner mobile requested guarded release check' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('missionForm').onsubmit = async e => {
   e.preventDefault();
@@ -1024,7 +1125,55 @@ document.getElementById('intentForm').onsubmit = async e => {
   } catch(err){ showToast(err.message, true); }
 };
 
-// Hinglish Voice Mic + Continuous Hands-Free Jarvis Voice Mode
+// Growth SEO/GEO, Marketing Studio & Kristi Email Desk actions
+document.getElementById('runGrowthAuditBtn').onclick = async () => {
+  showToast('Scanning kmjtechno.com SEO & GEO...');
+  try {
+    const r = await api('/api/growth/audit', { url: 'https://kmjtechno.com' });
+    showToast('SEO ' + r.audit.seoScore + '/100 · GEO ' + r.audit.geoScore + '/100');
+    refresh();
+  } catch(e){ showToast(e.message, true); }
+};
+document.getElementById('copyLlmsBtn').onclick = async () => {
+  try {
+    const r = await api('/api/growth/llms-proposal');
+    if (navigator.clipboard) await navigator.clipboard.writeText(r.llmsTxt || '');
+    showToast('/llms.txt plan copied to clipboard!');
+  } catch(e){ showToast(e.message, true); }
+};
+document.getElementById('campaignForm').onsubmit = async e => {
+  e.preventDefault();
+  const topic = document.getElementById('cmpTopic').value.trim();
+  const channel = document.getElementById('cmpChannel').value;
+  showToast('Generating marketing campaign...');
+  try {
+    const r = await api('/api/growth/campaign', { topic, channel });
+    document.getElementById('cmpTopic').value = '';
+    if (r.campaign) {
+      document.getElementById('mailSubj').value = r.campaign.title;
+      document.getElementById('mailBody').value = r.campaign.copyText;
+    }
+    showToast('Campaign drafted & ready in Email Desk');
+    refresh();
+  } catch(err){ showToast(err.message, true); }
+};
+document.getElementById('mailQueueForm').onsubmit = async e => {
+  e.preventDefault();
+  const to = document.getElementById('mailTo').value.trim();
+  const subject = document.getElementById('mailSubj').value.trim();
+  const body = document.getElementById('mailBody').value.trim();
+  try {
+    await api('/api/mail/queue', { to, subject, body });
+    document.getElementById('mailTo').value = '';
+    document.getElementById('mailSubj').value = '';
+    document.getElementById('mailBody').value = '';
+    showToast('Email queued! 1-tap Approve in Approve tab.');
+    switchTab('approvals');
+    refresh();
+  } catch(err){ showToast(err.message, true); }
+};
+
+// Hinglish Voice Mic + Continuous Hands-Free Kristi AI Live Voice Mode
 const micBtn = document.getElementById('micBtn');
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SpeechRec) { micBtn.style.display = 'none'; }
@@ -1052,51 +1201,51 @@ document.getElementById('briefMeBtn').onclick = async () => {
   } catch (e) { if (e.message !== 'AUTH') showToast(e.message, true); }
 };
 
-const jvModal = document.getElementById('jarvisModal');
-const jvStatus = document.getElementById('jvStatus');
-const jvText = document.getElementById('jvText');
-let jvActive = false;
-let jvRec = null;
+const kvModal = document.getElementById('kristiVoiceModal');
+const kvStatus = document.getElementById('kvStatus');
+const kvText = document.getElementById('kvText');
+let kvActive = false;
+let kvRec = null;
 
-function setJvState(mode, label, text) {
-  jvModal.classList.remove('listening', 'thinking', 'speaking');
-  if (mode) jvModal.classList.add(mode);
-  if (label) jvStatus.textContent = label;
-  if (text !== undefined) jvText.textContent = text;
+function setKvState(mode, label, text) {
+  kvModal.classList.remove('listening', 'thinking', 'speaking');
+  if (mode) kvModal.classList.add(mode);
+  if (label) kvStatus.textContent = label;
+  if (text !== undefined) kvText.textContent = text;
 }
 
-function jvSpeakAndLoop(text) {
-  if (!jvActive) return;
+function kvSpeakAndLoop(text) {
+  if (!kvActive) return;
   if (!('speechSynthesis' in window)) {
-    setJvState('', 'READY', text);
+    setKvState('', 'READY', text);
     return;
   }
-  setJvState('speaking', 'KRISTI SPEAKING...', text);
+  setKvState('speaking', 'KRISTI AI SPEAKING...', text);
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(String(text).replace(/[•*]/g, '').slice(0, 320));
   u.lang = 'hi-IN';
-  u.onend = () => { if (jvActive) setTimeout(startJvListen, 350); };
-  u.onerror = () => { if (jvActive) setJvState('', 'TAP ORB TO SPEAK'); };
+  u.onend = () => { if (kvActive) setTimeout(startKvListen, 350); };
+  u.onerror = () => { if (kvActive) setKvState('', 'TAP ORB TO SPEAK'); };
   window.speechSynthesis.speak(u);
 }
 
-function startJvListen() {
-  if (!jvActive) return;
+function startKvListen() {
+  if (!kvActive) return;
   if (!SpeechRec) {
-    setJvState('', 'VOICE MIC NOT SUPPORTED', 'Is browser mein mic API available nahi hai. Chrome Android use karein.');
+    setKvState('', 'VOICE MIC NOT SUPPORTED', 'Is browser mein mic API available nahi hai. Chrome Android use karein.');
     return;
   }
   try {
-    if (jvRec) { try { jvRec.abort(); } catch {} }
-    jvRec = new SpeechRec();
-    jvRec.lang = 'hi-IN';
-    jvRec.interimResults = false;
-    jvRec.onstart = () => setJvState('listening', 'LISTENING... BOLIYE');
-    jvRec.onerror = () => { if (jvActive) setJvState('', 'TAP ORB TO SPEAK'); };
-    jvRec.onresult = async e => {
+    if (kvRec) { try { kvRec.abort(); } catch {} }
+    kvRec = new SpeechRec();
+    kvRec.lang = 'hi-IN';
+    kvRec.interimResults = false;
+    kvRec.onstart = () => setKvState('listening', 'LISTENING... BOLIYE');
+    kvRec.onerror = () => { if (kvActive) setKvState('', 'TAP ORB TO SPEAK'); };
+    kvRec.onresult = async e => {
       const spoken = e.results?.[0]?.[0]?.transcript || '';
-      if (!spoken || !jvActive) return;
-      setJvState('thinking', 'KRISTI THINKING...', '"' + spoken + '"');
+      if (!spoken || !kvActive) return;
+      setKvState('thinking', 'KRISTI AI THINKING...', '"' + spoken + '"');
       const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
       addMsg(spoken, 'me');
       try {
@@ -1104,29 +1253,29 @@ function startJvListen() {
         const out = r.reply || r.text || r.message || 'Done.';
         addMsg(out, '');
         refresh();
-        jvSpeakAndLoop(out);
+        kvSpeakAndLoop(out);
       } catch (err) {
-        setJvState('', 'ERROR', err.message);
+        setKvState('', 'ERROR', err.message);
       }
     };
-    jvRec.start();
+    kvRec.start();
   } catch {
-    setJvState('', 'TAP ORB TO SPEAK');
+    setKvState('', 'TAP ORB TO SPEAK');
   }
 }
 
-document.getElementById('jarvisVoiceBtn').onclick = () => {
-  jvActive = true;
-  jvModal.classList.remove('hidden');
-  startJvListen();
+document.getElementById('kristiVoiceBtn').onclick = () => {
+  kvActive = true;
+  kvModal.classList.remove('hidden');
+  startKvListen();
 };
-document.getElementById('jvOrbBtn').onclick = () => { if (jvActive) startJvListen(); };
-document.getElementById('jvListenBtn').onclick = () => { if (jvActive) startJvListen(); };
-document.getElementById('jvCloseBtn').onclick = () => {
-  jvActive = false;
-  try { jvRec?.abort(); } catch {}
+document.getElementById('kvOrbBtn').onclick = () => { if (kvActive) startKvListen(); };
+document.getElementById('kvListenBtn').onclick = () => { if (kvActive) startKvListen(); };
+document.getElementById('kvCloseBtn').onclick = () => {
+  kvActive = false;
+  try { kvRec?.abort(); } catch {}
   try { window.speechSynthesis?.cancel(); } catch {}
-  jvModal.classList.add('hidden');
+  kvModal.classList.add('hidden');
 };
 
 renderChat();
@@ -1157,7 +1306,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -1313,12 +1462,62 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             events: dream ? dream.listEvents(15) : [],
             routines: routines ? routines.list(30) : [],
             telemetry: telemetry ? telemetry.recent(48) : [],
+            growth: growth ? { latest: growth.latestAudit(), audits: growth.listAudits(8), campaigns: growth.listCampaigns(12) } : null,
+            mailOutbox: mailBridge ? mailBridge.list(15) : [],
+            kristiEmail: mailBridge ? mailBridge.fromEmail : DEFAULT_KRISTI_EMAIL,
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             ts: Date.now(),
           })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/growth/audit') {
+          if (!growth) throw Error('GROWTH_DISABLED')
+          const body = await readJson(req)
+          const audit = await growth.runAudit({ url: body.url || 'https://kmjtechno.com' })
+          dream?.recordEvent('growth_audit', { url: audit.url, seo: audit.seoScore, geo: audit.geoScore }, 'owner')
+          sendJson(res, 200, { ok: true, audit })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/growth/campaign') {
+          if (!growth) throw Error('GROWTH_DISABLED')
+          const body = await readJson(req)
+          const campaign = await growth.draftCampaign({
+            topic: body.topic,
+            channel: body.channel || 'email',
+            goal: body.goal || 'Lead generation & brand visibility',
+            targetEmail: body.targetEmail || null,
+            answerFn,
+          })
+          dream?.recordEvent('campaign_drafted', { id: campaign.id, channel: campaign.channel, title: campaign.title }, 'owner')
+          sendJson(res, 200, { ok: true, campaign })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/growth/llms-proposal') {
+          sendJson(res, 200, { ok: true, llmsTxt: buildLlmsTxtProposal() })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/mail/queue') {
+          if (!mailBridge) throw Error('MAIL_BRIDGE_DISABLED')
+          const body = await readJson(req, 16384)
+          const out = mailBridge.queueEmail({
+            to: body.to,
+            subject: body.subject,
+            body: body.body,
+            campaignId: body.campaignId || null,
+            gate,
+          })
+          if (out.approval?.status === 'pending') {
+            webPush?.sendAll({
+              title: 'Kristi Email Ready for Approval',
+              body: `To ${out.mail.to}: ${out.mail.subject.slice(0, 80)}`,
+              urgency: 'high',
+            }).catch(() => {})
+          }
+          dream?.recordEvent('mail_queued', { id: out.mail.id, to: out.mail.to, approvalId: out.approval?.id || null }, 'owner')
+          sendJson(res, 200, { ok: true, ...out })
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/telemetry') {
@@ -1449,10 +1648,10 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const jarvisDeps = { queue, gate, memory, dream, routines, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
-          const instant = await tryJarvisInstantAction(body.text, jarvisDeps)
+          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const instant = await tryJarvisInstantAction(body.text, kristiDeps)
           if (instant) {
-            sendJson(res, 200, { mode: 'jarvis', route: instant.route, reply: instant.reply })
+            sendJson(res, 200, { mode: 'instant', route: instant.route, reply: instant.reply })
             return
           }
           const routed = routeOwnerMessage(body.text, { queue, remote, memory, gate, registry, heartbeat })
@@ -1471,7 +1670,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
           })
           if (planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
-            const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, jarvisDeps)
+            const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
             if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
           }
           sendJson(res, 200, { mode: 'planner', ...planned })
@@ -1524,6 +1723,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             remote: currentRemote(),
             hostVitals,
             watchdog,
+            mailBridge,
+            growth,
           })
           dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target, executed: execution.executed }, 'owner')
           sendJson(res, 200, {

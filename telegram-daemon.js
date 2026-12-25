@@ -16,12 +16,15 @@ import { WebPushManager } from './web-push.js'
 import { DreamEngine } from './dream-engine.js'
 import { ProtocolBridge } from './protocols.js'
 import { RoutineEngine } from './routines.js'
+import { GrowthEngine } from './growth-engine.js'
+import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
 export function registerDefaultTools(registry) {
   const defaults = [
-    { name: 'briefing.full', tier: 'A', description: 'Run full live Jarvis briefing across server vitals, kmjtechno.com, services, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai jarvis' },
+    { name: 'briefing.full', tier: 'A', description: 'Run full live Kristi briefing across server vitals, kmjtechno.com, services, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai kristi' },
+    { name: 'growth.audit', tier: 'A', description: 'Run live SEO & GEO (AI Search) audit for kmjtechno.com with prioritized fixes', keywords: 'seo geo marketing growth audit website ranking llms' },
     { name: 'host.vitals', tier: 'A', description: 'Read live KMJ-elite CPU load, RAM, disk usage, and uptime', keywords: 'server host cpu ram disk storage memory vitals health' },
     { name: 'site.health', tier: 'A', description: 'Probe live HTTPS status and response latency of kmjtechno.com', keywords: 'website site kmjtechno ping live up down latency' },
     { name: 'ssl.health', tier: 'A', description: 'Check live TLS SSL certificate expiry days for kmjtechno.com and kristi.kmjtechno.com', keywords: 'ssl cert certificate tls expiry valid https' },
@@ -32,6 +35,7 @@ export function registerDefaultTools(registry) {
     { name: 'pr.merge', tier: 'C', description: 'Merge a green verified GitHub pull request', keywords: 'pr merge github ci release' },
     { name: 'service.restart', tier: 'C', description: 'Restart an allowlisted KMJ systemd service', keywords: 'restart service daemon health' },
     { name: 'prod.activate', tier: 'C', description: 'Activate a pre-approved Main Platform release', keywords: 'deploy production activate release' },
+    { name: 'mail.send_kristi', tier: 'C', description: 'Send an owner-approved email from kristi@kmjtechno.com', keywords: 'email mail send kristi outreach marketing reply' },
     { name: 'mail.send_reply', tier: 'C', description: 'Send a drafted customer email reply', keywords: 'email mail reply send customer support' },
   ]
   for (const t of defaults) registry.register(t)
@@ -93,6 +97,8 @@ if (import.meta.main) {
   const briefingScheduler = new BriefingScheduler(queue.db)
   const routines = new RoutineEngine(queue.db)
   const telemetry = new VitalsTelemetry(queue.db)
+  const growth = new GrowthEngine(queue.db)
+  const mailBridge = new MailBridge(queue.db, { fromEmail: process.env.KRISTI_EMAIL || DEFAULT_KRISTI_EMAIL })
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -115,13 +121,21 @@ if (import.meta.main) {
       dream.recordEvent('watchdog_resolved', { resolved: res.resolved }, 'watchdog')
       await webPush.sendAll({ title: 'Kristi Recovery', body: msg, url: '/', urgency: 'normal' }).catch(() => {})
     }
+    // Autonomous daily SEO & GEO audit (if >24h since last audit)
+    const lastAudit = growth.latestAudit()
+    if (!lastAudit || (Date.now() - lastAudit.createdMs) >= 24 * 3600000) {
+      const aud = await growth.runAudit({ url: 'https://kmjtechno.com' }).catch(() => null)
+      if (aud) {
+        dream.recordEvent('auto_growth_audit', { seo: aud.seoScore, geo: aud.geoScore, fixes: aud.fixes.length }, 'growth')
+      }
+    }
     await routines.runDue({
       executeAction: async action => {
         if (action === 'dream.consolidate') {
           const d = await dream.runDream({ memory, answerFn })
           return `Dream: ${d.eventsProcessed} events`
         }
-        return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), alerts: watchdog.activeAlerts })) || 'OK'
+        return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), growth, alerts: watchdog.activeAlerts })) || 'OK'
       },
       onNotify: async entry => {
         dream.recordEvent('routine_ran', { id: entry.id, action: entry.action, failed: entry.failed }, 'routine')
@@ -189,6 +203,8 @@ if (import.meta.main) {
       protocols,
       routines,
       telemetry,
+      growth,
+      mailBridge,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)

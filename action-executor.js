@@ -7,6 +7,8 @@ export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'briefing.push',
   'queue.retry_blocked',
   'memory.prune_stale',
+  'growth.audit',
+  'mail.send_kristi',
 ])
 
 export const HOST_SUPERVISOR_ACTIONS = Object.freeze([
@@ -24,10 +26,53 @@ export async function executeApprovedAction(approved, {
   remote = null,
   hostVitals = null,
   watchdog = null,
+  mailBridge = null,
+  growth = null,
   now = Date.now(),
 } = {}) {
   const action = String(approved?.action ?? '').trim()
   const target = String(approved?.target ?? 'ecosystem').trim()
+
+  if (action === 'mail.send_kristi') {
+    if (!mailBridge) return { executed: false, status: 'MAIL_UNAVAILABLE', detail: 'Kristi MailBridge is not attached.' }
+    let payload = approved?.payload ?? null
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = null }
+    }
+    const mailId = payload?.mailId || (approved?.id && typeof mailBridge.getByApprovalId === 'function' ? mailBridge.getByApprovalId(approved.id)?.id : null)
+    if (!mailId) return { executed: false, status: 'MAIL_ID_MISSING', detail: 'Approval payload missing mailId.' }
+    const res = await mailBridge.sendApproved(mailId, { now })
+    if (res.ok) {
+      const item = mailBridge.get(mailId)
+      if (item?.campaignId && growth) growth.updateCampaignStatus(item.campaignId, 'sent')
+      dream?.recordEvent('mail_sent', { mailId, to: res.to, from: res.from }, 'executor')
+      return {
+        executed: true,
+        status: 'EXECUTED',
+        detail: `Email sent from ${res.from} to ${res.to} (${res.messageId}).`,
+        result: res,
+      }
+    }
+    dream?.recordEvent('mail_failed', { mailId, error: res.error }, 'executor')
+    return {
+      executed: false,
+      status: res.status || 'SEND_FAILED',
+      detail: `Email dispatch failed: ${res.error || 'unknown error'}`,
+      result: res,
+    }
+  }
+
+  if (action === 'growth.audit') {
+    if (!growth) return { executed: false, status: 'GROWTH_UNAVAILABLE', detail: 'Growth engine is not attached.' }
+    const report = await growth.runAudit({ url: target.startsWith('https://') ? target : 'https://kmjtechno.com', now })
+    dream?.recordEvent('growth_audit', { url: report.url, seo: report.seoScore, geo: report.geoScore }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `SEO ${report.seoScore}/100 · GEO ${report.geoScore}/100 on ${report.url} (${report.fixes.length} fixes queued).`,
+      result: report,
+    }
+  }
 
   if (action === 'dream.consolidate') {
     if (!dream) return { executed: false, status: 'DREAM_UNAVAILABLE', detail: 'Dream engine is not attached.' }

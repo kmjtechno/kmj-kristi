@@ -250,7 +250,7 @@ export async function collectLiveBriefing({
     : ''
 
   const summaryLines = [
-    `${greet}! Main Kristi hoon — live Jarvis briefing:`,
+    `${greet}! Main Kristi AI hoon — live briefing:`,
     `• Server (${host.hostname}): CPU load ${host.load1m}, RAM ${host.memUsedPct}% (${host.memUsedGb}/${host.memTotalGb} GB), ${diskLine}, Uptime ${fmtUptimeShort(host.uptimeMin)}`,
     `• Website: ${siteLine}${sslLine} · ${fleetLine}`,
     ...(svcLine ? [svcLine] : []),
@@ -277,8 +277,14 @@ export async function collectLiveBriefing({
   }
 }
 
-export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, alerts = [] }) {
+export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, growth = null, alerts = [] }) {
   const name = String(toolName || '').toLowerCase()
+  if (name === 'growth.audit') {
+    if (!growth) return 'Growth SEO/GEO engine abhi attached nahi hai.'
+    const r = await growth.runAudit({ url: args.url || 'https://kmjtechno.com' })
+    const topFixes = (r.fixes || []).slice(0, 3).map(f => `• [${f.area}/${f.priority}] ${f.title}: ${f.action}`).join('\n')
+    return `SEO & GEO Audit (${r.url}): SEO ${r.seoScore}/100 · GEO ${r.geoScore}/100 · Overall ${r.overallScore}/100.\n${topFixes || 'Sabhi SEO & GEO checks green hain!'}`
+  }
   if (name === 'host.vitals') {
     const h = hostVitals ? hostVitals() : readDetailedHostVitals(false)
     const disk = h.diskUsedPct !== null ? `, Disk ${h.diskUsedPct}% (${h.diskFreeGb} GB free)` : ''
@@ -340,6 +346,7 @@ export async function tryJarvisInstantAction(rawText, deps) {
     const desc = rtnMatch[2].trim()
     const dLow = desc.toLowerCase()
     const action = /\b(?:ssl|cert)\b/.test(dLow) ? 'ssl.health'
+      : /\b(?:seo|geo|growth|marketing)\b/.test(dLow) ? 'growth.audit'
       : /\b(?:service|systemd|nginx|postgres)\b/.test(dLow) ? 'services.health'
       : /\b(?:site|website|kmjtechno)\b/.test(dLow) ? 'site.health'
       : /\b(?:server|cpu|ram|disk|vitals)\b/.test(dLow) ? 'host.vitals'
@@ -349,8 +356,39 @@ export async function tryJarvisInstantAction(rawText, deps) {
     return { route: 'jarvis_routine_add', reply: `Routine set kar diya: ${r.action} har ${r.intervalMin} min par (ID: ${r.id}).` }
   }
 
-  // 2. Full Jarvis Briefing
-  if (/^(?:brief(?:ing)?|brief\s+me|daily\s+report|morning\s+brief|subah\s+ki\s+report|sab\s+kaisa\s+hai|full\s+status|jarvis\s+status|system\s+report)\b/i.test(low)) {
+  // 1c. SEO & GEO Audit (0 LLM tokens): "seo check", "geo audit", "seo score", "growth audit"
+  if (/^(?:seo|geo|growth)\s*(?:check|audit|score|report|status|batao)?$/i.test(low) || /\b(?:seo|geo)\s+(?:audit|check|score|batao)\b/i.test(low)) {
+    const reply = await executeTierATool('growth.audit', {}, deps)
+    return { route: 'kristi_growth_audit', reply }
+  }
+
+  // 1d. Marketing Campaign Draft: "marketing draft <topic>", "campaign banao <topic>"
+  const cmpMatch = raw.match(/^(?:marketing(?:\s+draft|\s+campaign)?|campaign\s+(?:banao|draft|likho))\s*[:,-]?\s+(.+)$/i)
+  if (cmpMatch && deps.growth) {
+    const c = await deps.growth.draftCampaign({ topic: cmpMatch[1].trim(), channel: 'email', answerFn: deps.answerFn || null })
+    return { route: 'kristi_campaign_draft', reply: `Marketing campaign draft ready (${c.id}) — "${c.title}":\n\n${c.copyText.slice(0, 420)}\n\nGrowth tab mein jaakar 1-tap email queue kar sakte hain.` }
+  }
+
+  // 1e. Email Queue from kristi@kmjtechno.com (Tier-C 1-tap approval): "email bhejo to@x.com | Subject | Body"
+  const mailMatch = raw.match(/^(?:email|mail)\s+(?:bhejo|send|draft|queue)\s+([^\s|]+@[^\s|]+)\s*\|\s*([^|]+)\|\s*([\s\S]+)$/i)
+  if (mailMatch && deps.mailBridge) {
+    const out = deps.mailBridge.queueEmail({ to: mailMatch[1].trim(), subject: mailMatch[2].trim(), body: mailMatch[3].trim(), gate: deps.gate })
+    return {
+      route: 'kristi_mail_queue',
+      reply: `Email draft ready (${out.mail.id}) from ${out.mail.from} to ${out.mail.to}. Approve tab mein 1-tap approve karte hi send ho jayega.`,
+    }
+  }
+
+  // 1f. Email Outbox status: "outbox", "email status"
+  if (/^(?:outbox|email\s+status|mail\s+status|sent\s+emails?)$/i.test(low) && deps.mailBridge) {
+    const list = deps.mailBridge.list(6)
+    if (!list.length) return { route: 'kristi_mail_outbox', reply: `Outbox (${deps.mailBridge.fromEmail}) abhi khaali hai. Growth tab se email queue karein.` }
+    const lines = list.map(m => `• [${m.status}] ${m.to} — ${m.subject.slice(0, 48)}`)
+    return { route: 'kristi_mail_outbox', reply: `Kristi Outbox (${deps.mailBridge.fromEmail}):\n${lines.join('\n')}` }
+  }
+
+  // 2. Full Kristi Briefing
+  if (/^(?:brief(?:ing)?|brief\s+me|daily\s+report|morning\s+brief|subah\s+ki\s+report|sab\s+kaisa\s+hai|full\s+status|kristi\s+status|system\s+report)\b/i.test(low)) {
     const reply = await executeTierATool('briefing.full', {}, deps)
     return { route: 'jarvis_briefing', reply }
   }

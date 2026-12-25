@@ -3,10 +3,10 @@
 // 2. Linux Foundation A2A v1.0.0 Agent Card (/.well-known/agent-card.json) + Stateful Task API (/a2a/message:send, /a2a/tasks)
 import { randomUUID } from 'node:crypto'
 
-export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', version = '2.0.0' } = {}) {
+export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', version = '3.0.0' } = {}) {
   return {
     name: 'Kristi',
-    description: 'KMJ TECHNO private autonomous assistant with Tier A-D HMAC approvals, live host/site probes, and SQLite FTS5 memory.',
+    description: 'KMJ TECHNO private autonomous AI Chief of Staff with SEO/GEO growth automation, kristi@kmjtechno.com mail bridge, Tier A-D HMAC approvals, live host/site probes, and SQLite FTS5 memory.',
     version,
     supportedInterfaces: [
       { url: `${baseUrl}/a2a`, protocolBinding: 'HTTP+JSON', protocolVersion: '1.0' },
@@ -20,7 +20,8 @@ export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', ve
     defaultInputModes: ['text/plain', 'application/json'],
     defaultOutputModes: ['text/plain', 'application/json'],
     skills: [
-      { id: 'briefing.full', name: 'Live Jarvis Briefing', description: 'Live KMJ-elite server vitals, kmjtechno.com health, and mission queue summary.' },
+      { id: 'briefing.full', name: 'Live Kristi Briefing', description: 'Live KMJ-elite server vitals, kmjtechno.com health, and mission queue summary.' },
+      { id: 'growth.audit', name: 'SEO & GEO Growth Audit', description: 'Automated SEO + Generative Engine Optimization (GEO) audit for kmjtechno.com.' },
       { id: 'host.vitals', name: 'Host Vitals Probe', description: 'Read-only CPU, RAM, Disk, and Uptime check.' },
       { id: 'site.health', name: 'Public Site Probe', description: 'Live HTTPS status and latency check for kmjtechno.com.' },
     ],

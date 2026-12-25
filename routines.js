@@ -9,6 +9,7 @@ export const ALLOWED_ROUTINE_ACTIONS = Object.freeze([
   'ssl.health',
   'services.health',
   'dream.consolidate',
+  'growth.audit',
 ])
 
 export class RoutineEngine {
