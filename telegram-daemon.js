@@ -18,6 +18,7 @@ import { ProtocolBridge } from './protocols.js'
 import { RoutineEngine } from './routines.js'
 import { GrowthEngine } from './growth-engine.js'
 import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
+import { EcosystemCoordinator } from './ecosystem.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -99,6 +100,7 @@ if (import.meta.main) {
   const telemetry = new VitalsTelemetry(queue.db)
   const growth = new GrowthEngine(queue.db)
   const mailBridge = new MailBridge(queue.db, { fromEmail: process.env.KRISTI_EMAIL || DEFAULT_KRISTI_EMAIL })
+  const ecosystem = new EcosystemCoordinator(queue.db)
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -205,6 +207,7 @@ if (import.meta.main) {
       telemetry,
       growth,
       mailBridge,
+      ecosystem,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)

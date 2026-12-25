@@ -418,6 +418,11 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
+      <h2>KMJ Ecosystem Matrix <button class="btn-chip" id="ecoScanBtn" style="padding:3px 9px;font-size:11px">Scan All</button></h2>
+      <div id="ecoMatrix"><span style="color:var(--mute)">Loading KMJ ecosystem...</span></div>
+    </div>
+
+    <div class="card">
       <h2>Lock-Screen Push & Dream Engine <span id="pushBadge" class="badge">0 devices</span></h2>
       <div class="grid2">
         <button class="btn-ok" id="pushEnableBtn">Enable Lock-Screen Push</button>
@@ -872,6 +877,10 @@ async function refresh() {
       const mails = s.mailOutbox || [];
       ol.innerHTML = mails.slice(0, 8).map(m => '<div class="row"><div><strong>' + esc(m.to) + '</strong><small class="sub">' + esc(m.subject) + (m.error ? (' — ' + esc(m.error)) : '') + '</small></div><span class="badge st-' + esc(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'failed' : 'queued') + '">' + esc(m.status) + '</span></div>').join('') || '<span style="color:var(--mute)">Outbox empty.</span>';
     }
+    const em = document.getElementById('ecoMatrix');
+    if (em && s.ecosystem?.items) {
+      em.innerHTML = s.ecosystem.items.map(i => '<div class="row"><div><strong>' + esc(i.name) + '</strong><small class="sub">' + esc(i.role) + ' · ' + esc(i.detail) + '</small></div><span class="badge st-' + esc(i.status === 'online' ? 'done' : i.status === 'degraded' ? 'failed' : 'queued') + '">' + esc(i.status) + '</span></div>').join('');
+    }
 
     const fl = document.getElementById('factsList');
     if (fl) {
@@ -1126,6 +1135,14 @@ document.getElementById('intentForm').onsubmit = async e => {
 };
 
 // Growth SEO/GEO, Marketing Studio & Kristi Email Desk actions
+document.getElementById('ecoScanBtn').onclick = async () => {
+  showToast('Scanning all 8 KMJ ecosystem projects...');
+  try {
+    await api('/api/ecosystem/scan', {});
+    showToast('KMJ Ecosystem refreshed');
+    refresh();
+  } catch(e){ showToast(e.message, true); }
+};
 document.getElementById('runGrowthAuditBtn').onclick = async () => {
   showToast('Scanning kmjtechno.com SEO & GEO...');
   try {
@@ -1306,7 +1323,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
 
   const sendJson = (res, status, data) => {
@@ -1350,6 +1367,16 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
 
     if (req.method === 'GET' && url.pathname === '/api/version') {
       sendJson(res, 200, { version: APP_VERSION, ts: Date.now() })
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/robots.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+      res.end('User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /a2a/\nAllow: /.well-known/agent-card.json\nAllow: /llms.txt\n')
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/llms.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+      res.end(buildLlmsTxtProposal() + '\n')
       return
     }
     if (req.method === 'GET' && url.pathname === '/.well-known/agent-card.json') {
@@ -1465,12 +1492,24 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             growth: growth ? { latest: growth.latestAudit(), audits: growth.listAudits(8), campaigns: growth.listCampaigns(12) } : null,
             mailOutbox: mailBridge ? mailBridge.list(15) : [],
             kristiEmail: mailBridge ? mailBridge.fromEmail : DEFAULT_KRISTI_EMAIL,
+            ecosystem: ecosystem ? ecosystem.latest() : null,
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             ts: Date.now(),
           })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/ecosystem') {
+          sendJson(res, 200, { ok: true, ecosystem: ecosystem ? ecosystem.latest() : null })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/ecosystem/scan') {
+          if (!ecosystem) throw Error('ECOSYSTEM_DISABLED')
+          const snap = await ecosystem.scan({ remote: currentRemote(), services: watchdog?.lastServices || null })
+          dream?.recordEvent('ecosystem_scan', { healthy: snap.healthyCount, total: snap.totalCount }, 'owner')
+          sendJson(res, 200, { ok: true, ecosystem: snap })
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/growth/audit') {
@@ -1648,7 +1687,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
           const instant = await tryJarvisInstantAction(body.text, kristiDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'instant', route: instant.route, reply: instant.reply })

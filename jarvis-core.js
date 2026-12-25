@@ -387,6 +387,12 @@ export async function tryJarvisInstantAction(rawText, deps) {
     return { route: 'kristi_mail_outbox', reply: `Kristi Outbox (${deps.mailBridge.fromEmail}):\n${lines.join('\n')}` }
   }
 
+  // 1g. Full KMJ Ecosystem live status: "ecosystem status", "sab projects", "kmj ecosystem"
+  if (/^(?:(?:kmj\s+)?ecosystem(?:\s+status|\s+check|\s+batao)?|sab\s+projects?(?:\s+ka\s+status)?|all\s+projects?)$/i.test(low) && deps.ecosystem) {
+    const snap = await deps.ecosystem.scan({ remote: deps.remote || null })
+    return { route: 'kristi_ecosystem', reply: deps.ecosystem.formatBrief(snap) }
+  }
+
   // 2. Full Kristi Briefing
   if (/^(?:brief(?:ing)?|brief\s+me|daily\s+report|morning\s+brief|subah\s+ki\s+report|sab\s+kaisa\s+hai|full\s+status|kristi\s+status|system\s+report)\b/i.test(low)) {
     const reply = await executeTierATool('briefing.full', {}, deps)
