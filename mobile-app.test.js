@@ -65,10 +65,13 @@ test('mobile-app: serves 4-tab UI, PWA icons, host vitals, missions, approvals, 
     assert.equal((await fetch(base + '/icon-192.png')).status, 200)
     assert.equal((await fetch(base + '/icon-512.png')).status, 200)
     assert.equal((await fetch(base + '/manifest.json')).status, 200)
+    const ver = await (await fetch(base + '/api/version')).json()
+    assert.match(ver.version, /^v\d+\.\d+\.\d+/)
     assert.equal((await fetch(base + '/api/state')).status, 401)
 
     const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` }
     const state = await (await fetch(base + '/api/state', { headers: auth })).json()
+    assert.equal(state.version, ver.version)
     assert.equal(state.approvals.length, 1)
     assert.ok(Array.isArray(state.receipts))
     assert.ok(Array.isArray(state.memories))
