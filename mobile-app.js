@@ -12,6 +12,9 @@ import { scanSkillSafety } from './dream-engine.js'
 import { executeApprovedAction } from './action-executor.js'
 import { buildLlmsTxtProposal } from './growth-engine.js'
 import { DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
+import { KMJ_REPO_FLEET, CiSelfHealLoop, createIntentCapsule, findFleetRepo } from './dev-orchestrator.js'
+import { PROJECT_BLUEPRINTS, proposeNewProject } from './project-factory.js'
+import { validateMcpOrigin } from './protocols.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -423,6 +426,40 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
+      <h2>24x7 Autonomous Dev Engine <span class="badge">v4.0</span></h2>
+      <form id="devPlanForm" class="stack">
+        <select id="devRepoSel" style="background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit">
+          <option value="kmj-main-platform">kmj-main-platform (PHP / Nginx / Postgres)</option>
+          <option value="kmj-kristi">kmj-kristi (Node 24 / SQLite / PWA)</option>
+          <option value="kmj-codebridge">kmj-codebridge (Node MCP Gateway)</option>
+          <option value="kmj-mail-engine">kmj-mail-engine (Python / Postfix / CI)</option>
+          <option value="kmj-cloudos">kmj-cloudos (Python / libvirt)</option>
+          <option value="kmj-omnidesk">kmj-omnidesk (Rust / Windows MSIX)</option>
+          <option value="kmj-calibration-studio">kmj-calibration-studio (C++ / Qt / Python)</option>
+          <option value="kmj-cinecore">kmj-cinecore (C++ / Qt Cinema)</option>
+        </select>
+        <input id="devGoalInput" placeholder="Engineering mission goal (e.g. audit CI, fix flaky test, harden route)..." required>
+        <button class="btn-ok" type="submit">Launch Signed Dev Mission</button>
+      </form>
+      <div id="ciRepairList" style="margin-top:10px"><span style="color:var(--mute)">No CI self-heal events recorded yet.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Greenfield Project Factory <span class="badge">Tier-C</span></h2>
+      <form id="factoryForm" class="stack">
+        <input id="facName" placeholder="Repo slug (e.g. kmj-analytics-edge)" required>
+        <select id="facBlueprint" style="background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit">
+          <option value="node24-zero-dep-service">node24-zero-dep-service (Node 24 ESM)</option>
+          <option value="php-main-platform-module">php-main-platform-module (PHP 8.3)</option>
+          <option value="rust-desktop-app">rust-desktop-app (Rust + MSIX)</option>
+          <option value="python-automation-worker">python-automation-worker (Python 3)</option>
+        </select>
+        <input id="facDesc" placeholder="Short project purpose for AGENTS.md &amp; CI..." required>
+        <button class="btn-warn" type="submit">Propose New KMJ Project (1-Tap Approval)</button>
+      </form>
+    </div>
+
+    <div class="card">
       <h2>Lock-Screen Push & Dream Engine <span id="pushBadge" class="badge">0 devices</span></h2>
       <div class="grid2">
         <button class="btn-ok" id="pushEnableBtn">Enable Lock-Screen Push</button>
@@ -447,6 +484,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
             <option value="services.health">services.health</option>
             <option value="briefing.full">briefing.full</option>
             <option value="dream.consolidate">dream.consolidate</option>
+            <option value="dev.ci_watch">dev.ci_watch (24x7 CI Watch)</option>
           </select>
           <input id="rtnMins" type="number" min="5" max="1440" value="30" style="width:84px" placeholder="Mins">
         </div>
@@ -881,6 +919,11 @@ async function refresh() {
     if (em && s.ecosystem?.items) {
       em.innerHTML = s.ecosystem.items.map(i => '<div class="row"><div><strong>' + esc(i.name) + '</strong><small class="sub">' + esc(i.role) + ' · ' + esc(i.detail) + '</small></div><span class="badge st-' + esc(i.status === 'online' ? 'done' : i.status === 'degraded' ? 'failed' : 'queued') + '">' + esc(i.status) + '</span></div>').join('');
     }
+    const cr = document.getElementById('ciRepairList');
+    if (cr) {
+      const reps = s.devEngine?.ciRepairs || [];
+      cr.innerHTML = reps.slice(0, 8).map(r => '<div class="row"><div><strong>' + esc(r.repo) + ' #' + esc(r.pr_number) + '</strong><small class="sub">' + esc(r.head_sha.slice(0, 7)) + ' · attempts: ' + esc(r.attempts) + ' · ' + esc(r.last_conclusion) + '</small></div><span class="badge st-' + esc(r.status === 'green' ? 'done' : (r.status === 'escalated' || r.status === 'flaky_quarantine') ? 'failed' : 'queued') + '">' + esc(r.status) + '</span></div>').join('') || '<span style="color:var(--mute)">No CI self-heal events recorded yet.</span>';
+    }
 
     const fl = document.getElementById('factsList');
     if (fl) {
@@ -1143,6 +1186,32 @@ document.getElementById('ecoScanBtn').onclick = async () => {
     refresh();
   } catch(e){ showToast(e.message, true); }
 };
+document.getElementById('devPlanForm').onsubmit = async e => {
+  e.preventDefault();
+  const repo = document.getElementById('devRepoSel').value;
+  const goal = document.getElementById('devGoalInput').value.trim();
+  if (!goal) return;
+  try {
+    const r = await api('/api/dev/plan', { repo, goal });
+    document.getElementById('devGoalInput').value = '';
+    showToast('Signed mission queued for ' + r.repo.id);
+    refresh();
+  } catch(err){ showToast(err.message, true); }
+};
+document.getElementById('factoryForm').onsubmit = async e => {
+  e.preventDefault();
+  const name = document.getElementById('facName').value.trim();
+  const blueprint = document.getElementById('facBlueprint').value;
+  const description = document.getElementById('facDesc').value.trim();
+  try {
+    const r = await api('/api/factory/propose', { name, blueprint, description });
+    document.getElementById('facName').value = '';
+    document.getElementById('facDesc').value = '';
+    showToast('Tier-C proposal ready for ' + r.plan.repository + ' (' + r.plan.fileList.length + ' files)');
+    switchTab('approvals');
+    refresh();
+  } catch(err){ showToast(err.message, true); }
+};
 document.getElementById('runGrowthAuditBtn').onclick = async () => {
   showToast('Scanning kmjtechno.com SEO & GEO...');
   try {
@@ -1323,8 +1392,9 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
+  const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
 
   const sendJson = (res, status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -1404,7 +1474,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       const jarvisDeps = { queue, gate, memory, remote: currentRemote(), hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
       try {
         if (req.method === 'POST' && url.pathname === '/mcp') {
-          if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+          if (req.headers.origin && !validateMcpOrigin(req.headers.origin).allowed) {
             sendJson(res, 403, { error: 'FORBIDDEN_ORIGIN' }); return
           }
           const body = await readJson(req, 32768)
@@ -1501,11 +1571,84 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             mailOutbox: mailBridge ? mailBridge.list(15) : [],
             kristiEmail: mailBridge ? mailBridge.fromEmail : DEFAULT_KRISTI_EMAIL,
             ecosystem: ecosystem ? ecosystem.latest() : null,
+            devEngine: {
+              fleet: KMJ_REPO_FLEET,
+              blueprints: PROJECT_BLUEPRINTS,
+              ciRepairs: ciHealLoop ? ciHealLoop.summary(15) : [],
+            },
             mutedUntil: heartbeat ? heartbeat.mutedUntil() : 0,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             ts: Date.now(),
+          })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/dev/fleet') {
+          sendJson(res, 200, { ok: true, fleet: KMJ_REPO_FLEET, ciRepairs: ciHealLoop ? ciHealLoop.summary(20) : [] })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/dev/plan') {
+          const body = await readJson(req)
+          const repo = findFleetRepo(body.repo)
+          if (!repo) throw Error('UNKNOWN_FLEET_REPO')
+          const capsule = createIntentCapsule({
+            goal: body.goal,
+            allowedRepos: [repo.repo],
+            maxDiffLines: body.maxDiffLines || 600,
+            secret: appToken,
+          })
+          const jobId = queue.add(`ask [dev.plan_mission:${repo.id}] ${capsule.payload.goal}`)
+          dream?.recordEvent('dev_mission_planned', { jobId, repo: repo.id, missionId: capsule.payload.missionId }, 'owner')
+          sendJson(res, 200, { ok: true, repo, capsule, jobId })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/dev/ci-event') {
+          if (!ciHealLoop) throw Error('CI_HEAL_DISABLED')
+          const body = await readJson(req)
+          const decision = ciHealLoop.evaluate({
+            repo: body.repo,
+            prNumber: body.prNumber,
+            headSha: body.headSha,
+            conclusion: body.conclusion,
+            commitMessage: body.commitMessage || '',
+          })
+          dream?.recordEvent('dev_ci_event', { repo: body.repo, prNumber: body.prNumber, action: decision.action, status: decision.status }, 'ci')
+          if (decision.action === 'ESCALATE_TO_OWNER' || decision.action === 'QUARANTINE_FLAKY') {
+            webPush?.sendAll({
+              title: `Kristi CI ${decision.status === 'flaky_quarantine' ? 'Flake Quarantine' : 'Escalation'}`,
+              body: `${body.repo} #${body.prNumber}: ${decision.reason || decision.action}`,
+              urgency: 'high',
+            }).catch(() => {})
+          }
+          sendJson(res, 200, { ok: true, decision })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/factory/blueprints') {
+          sendJson(res, 200, { ok: true, blueprints: PROJECT_BLUEPRINTS })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/factory/propose') {
+          if (!gate) throw Error('APPROVAL_GATE_REQUIRED')
+          const body = await readJson(req)
+          const { plan, proposal } = proposeNewProject(gate, {
+            name: body.name,
+            blueprint: body.blueprint || 'node24-zero-dep-service',
+            description: body.description || '',
+            origin: 'owner',
+          })
+          if (proposal?.status === 'pending') {
+            webPush?.sendAll({
+              title: 'Kristi Project Factory Proposal',
+              body: `Approve new repo ${plan.repository} (${plan.blueprint}, ${plan.fileList.length} files)`,
+              urgency: 'high',
+            }).catch(() => {})
+          }
+          dream?.recordEvent('factory_proposed', { repo: plan.repository, blueprint: plan.blueprint, proposalId: proposal.id }, 'owner')
+          sendJson(res, 200, {
+            ok: true,
+            plan: { name: plan.name, repository: plan.repository, blueprint: plan.blueprint, fileList: plan.fileList, manifestHash: plan.manifestHash },
+            proposal,
           })
           return
         }

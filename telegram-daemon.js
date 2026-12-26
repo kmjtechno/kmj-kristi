@@ -19,6 +19,7 @@ import { RoutineEngine } from './routines.js'
 import { GrowthEngine } from './growth-engine.js'
 import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { EcosystemCoordinator } from './ecosystem.js'
+import { CiSelfHealLoop } from './dev-orchestrator.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -38,6 +39,8 @@ export function registerDefaultTools(registry) {
     { name: 'prod.activate', tier: 'C', description: 'Activate a pre-approved Main Platform release', keywords: 'deploy production activate release' },
     { name: 'mail.send_kristi', tier: 'C', description: 'Send an owner-approved email from kristi@kmjtechno.com', keywords: 'email mail send kristi outreach marketing reply' },
     { name: 'mail.send_reply', tier: 'C', description: 'Send a drafted customer email reply', keywords: 'email mail reply send customer support' },
+    { name: 'dev.orchestrate', tier: 'B', description: 'Plan and dispatch bounded 24x7 multi-repo engineering missions across all 8 KMJ repos', keywords: 'dev code repo mission pr ci self heal worktree' },
+    { name: 'factory.create_project', tier: 'C', description: 'Scaffold a new zero-dependency KMJ TECHNO repository with Day-1 CI and security gates', keywords: 'new project scaffold factory repo blueprint create' },
   ]
   for (const t of defaults) registry.register(t)
 }
@@ -80,7 +83,14 @@ if (import.meta.main) {
   const mcpRead = cfg.mcpToken ? bridge(cfg.mcpToken) : null
   const feed = mcpRead ? monitor(mcpRead) : null
   const currentRemote = feed ? feed.current : () => null
-  const answerFn = createModelFabricAnswerFn({ endpoint: cfg.aiEndpoint, key: cfg.aiKey, groqKey: cfg.groqKey })
+  const answerFn = createModelFabricAnswerFn({
+    endpoint: cfg.aiEndpoint,
+    key: cfg.aiKey,
+    groqKey: cfg.groqKey,
+    openRouterKey: process.env.OPENROUTER_API_KEY || '',
+    localEndpoint: process.env.KRISTI_LOCAL_AI_ENDPOINT || '',
+    db: queue.db,
+  })
   const aiReady = Boolean(answerFn)
   const tgActive = Boolean(cfg.tgToken && cfg.tgOwnerId)
 
@@ -101,6 +111,7 @@ if (import.meta.main) {
   const growth = new GrowthEngine(queue.db)
   const mailBridge = new MailBridge(queue.db, { fromEmail: process.env.KRISTI_EMAIL || DEFAULT_KRISTI_EMAIL })
   const ecosystem = new EcosystemCoordinator(queue.db)
+  const ciHeal = new CiSelfHealLoop(queue.db)
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -136,6 +147,11 @@ if (import.meta.main) {
         if (action === 'dream.consolidate') {
           const d = await dream.runDream({ memory, answerFn })
           return `Dream: ${d.eventsProcessed} events`
+        }
+        if (action === 'dev.ci_watch') {
+          const rows = ciHeal.summary(10)
+          const escalated = rows.filter(r => r.status === 'escalated' || r.status === 'flaky_quarantine').length
+          return `CI Watch: ${rows.length} tracked, ${escalated} need owner review`
         }
         return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), growth, alerts: watchdog.activeAlerts })) || 'OK'
       },
@@ -208,6 +224,7 @@ if (import.meta.main) {
       growth,
       mailBridge,
       ecosystem,
+      ciHeal,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)
