@@ -1,4 +1,4 @@
-// Free-tier ModelFabric/Groq-aware Jarvis Planner with prompt-cache prefix layout, StuckDetector, and Tier A-D gate.
+// Free-tier ModelFabric/Groq/OpenRouter/Local Ollama Planner with prompt-cache prefix layout, per-provider cooldowns, StuckDetector, and Tier A-D gate.
 // Zero external dependencies. Never executes Tier C/D mutations directly from LLM output.
 import { createHash } from 'node:crypto'
 import { StuckDetector } from './governance.js'
@@ -14,6 +14,20 @@ const DEFAULT_AI_ENDPOINT = 'https://kmjtechno.com/api/modelfabric/v1/chat/compl
 const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
 const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
+const OPENROUTER_CHAT_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
+const DEFAULT_OPENROUTER_FREE_MODEL = 'openrouter/free'
+const DEFAULT_OLLAMA_MODEL = 'qwen2.5-coder:7b'
+
+function parseCooldownMs(res, defaultSec = 30) {
+  const retry = res?.headers?.get?.('retry-after')?.trim() ?? ''
+  if (/^\d+$/.test(retry)) return Math.min(60000, Math.max(5000, Number(retry) * 1000))
+  const parsed = Date.parse(retry)
+  if (Number.isFinite(parsed)) {
+    const delta = parsed - Date.now()
+    if (delta > 0) return Math.min(60000, Math.max(5000, delta))
+  }
+  return defaultSec * 1000
+}
 
 export function buildCachedPrompt({ query, memories = [], tools = [], history = [], frozenMemory = '' }) {
   // Prompt caching matches static prefix + frozen session blocks first; dynamic context goes strictly last.
@@ -87,11 +101,11 @@ async function postChatJson(url, key, payload, fetchImpl, extraHeaders = {}) {
   })
 }
 
-async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl) {
+async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens = 512) {
   const body = JSON.stringify({
     model: 'modelfabric-auto',
     messages: [{ role: 'user', content: String(combinedPrompt ?? '') }],
-    max_tokens: 512,
+    max_tokens: maxTokens,
     stream: false,
   })
   const requestDigest = createHash('sha256')
@@ -117,7 +131,7 @@ async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl)
       })
       if (!admitRes.ok) {
         if ([429, 502, 503].includes(admitRes.status) && attempt === 0) continue
-        break
+        return { text: null, status: admitRes.status, res: admitRes }
       }
       const admitJson = await admitRes.json()
       const ticket = admitJson?.modelfabric?.native_admission?.ticket
@@ -130,35 +144,67 @@ async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl)
       if (res.ok) {
         const data = await res.json()
         const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
-        if (text) return text
+        if (text) return { text, status: res.status, res }
       }
-      if (![429, 502, 503].includes(res.status)) break
+      if (![429, 502, 503].includes(res.status)) return { text: null, status: res.status, res }
+      if (attempt === 1) return { text: null, status: res.status, res }
     } catch {
       if (attempt === 1) break
     }
   }
-  return null
+  return { text: null, status: 0, res: null }
 }
 
-export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key = '', groqKey = '', fetchImpl = fetch } = {}) {
-  if (!key && !groqKey) return null
-  return async (combinedPrompt, promptObj = null) => {
+export function createModelFabricAnswerFn({
+  endpoint = DEFAULT_AI_ENDPOINT,
+  key = '',
+  groqKey = '',
+  openRouterKey = '',
+  openRouterModel = DEFAULT_OPENROUTER_FREE_MODEL,
+  ollamaUrl = '',
+  ollamaModel = DEFAULT_OLLAMA_MODEL,
+  mode = 'chat',
+  cooldownStore = null,
+  fetchImpl = fetch,
+} = {}) {
+  if (!key && !groqKey && !openRouterKey && !ollamaUrl) return null
+  const localCooldowns = new Map()
+  const isCooling = (name, now) => {
+    if (cooldownStore?.isProviderCoolingDown) return cooldownStore.isProviderCoolingDown(name, now)
+    return (localCooldowns.get(name) ?? 0) > now
+  }
+  const tripCooldown = (name, res, now) => {
+    const until = now + parseCooldownMs(res)
+    if (cooldownStore?.setProviderCooldown) cooldownStore.setProviderCooldown(name, until, String(res?.status || '429'))
+    else localCooldowns.set(name, until)
+  }
+
+  return async (combinedPrompt, promptObj = null, opts = {}) => {
+    const now = opts.now ?? Date.now()
+    const effectiveMode = opts.mode || mode
+    const maxTokens = effectiveMode === 'code' ? 4096 : 512
     const messages = promptObj
       ? [{ role: 'system', content: promptObj.system }, { role: 'user', content: promptObj.user }]
       : [{ role: 'user', content: String(combinedPrompt ?? '') }]
 
-    if (key && endpoint) {
+    // Tier 1/2: KMJ ModelFabric strict-free-cloud
+    if (key && endpoint && !isCooling('modelfabric', now)) {
       if (/^kmjmf_[A-Za-z0-9]{48}$/.test(key)) {
-        const admitted = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl)
-        if (admitted) return admitted
+        const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
+        if (out.text) return out.text
+        if (out.status === 429) tripCooldown('modelfabric', out.res, now)
       } else {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
+            const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
             if (res.ok) {
               const data = await res.json()
               const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
               if (text) return text
+            }
+            if (res.status === 429) {
+              tripCooldown('modelfabric', res, now)
+              if (attempt === 0) continue
             }
             if (![429, 502, 503].includes(res.status)) break
           } catch {
@@ -168,23 +214,60 @@ export function createModelFabricAnswerFn({ endpoint = DEFAULT_AI_ENDPOINT, key 
       }
     }
 
-    if (groqKey) {
+    // Tier 2: Groq Free (fast triage / coding)
+    if (groqKey && !isCooling('groq', now)) {
       try {
-        const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: 512 }, fetchImpl)
+        const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? ''
           if (text) return text
         }
+        if (res.status === 429) tripCooldown('groq', res, now)
       } catch {
-        // Fall through cleanly to local fallback
+        // Fail over to next free provider
+      }
+    }
+
+    // Tier 2b: OpenRouter :free
+    if (openRouterKey && !isCooling('openrouter', now)) {
+      try {
+        const res = await postChatJson(
+          OPENROUTER_CHAT_ENDPOINT,
+          openRouterKey,
+          { model: openRouterModel, messages, temperature: 0.2, max_tokens: maxTokens },
+          fetchImpl,
+          { 'HTTP-Referer': 'https://kristi.kmjtechno.com', 'X-Title': 'Kristi AI' }
+        )
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? ''
+          if (text) return text
+        }
+        if (res.status === 429 || res.status === 402) tripCooldown('openrouter', res, now)
+      } catch {
+        // Fail over to local inference
+      }
+    }
+
+    // Tier 3: Private Local Ollama / vLLM (zero data egress)
+    if (ollamaUrl && !isCooling('ollama', now)) {
+      try {
+        const res = await postChatJson(ollamaUrl, '', { model: ollamaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? data?.message?.content ?? ''
+          if (text) return text
+        }
+      } catch {
+        // Fall through cleanly to local deterministic fallback
       }
     }
     return null
   }
 }
 
-export async function planWithModelFabric({ query, memories = [], tools = [], history = [], frozenMemory = '', answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, now = Date.now(), context = {} }) {
+export async function planWithModelFabric({ query, memories = [], tools = [], history = [], frozenMemory = '', answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, mode = 'chat', now = Date.now(), context = {} }) {
   if (typeof answerFn !== 'function') {
     return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
   }
@@ -192,7 +275,7 @@ export async function planWithModelFabric({ query, memories = [], tools = [], hi
   const combinedPrompt = `${prompt.system}\n\n${prompt.user}`
   let modelOut = null
   try {
-    modelOut = await answerFn(combinedPrompt, prompt)
+    modelOut = await answerFn(combinedPrompt, prompt, { mode, now })
   } catch {
     modelOut = null
   }

@@ -1,12 +1,40 @@
-// Kristi v2.0 Open 2026 Protocols (Zero npm dependencies):
-// 1. Stateless MCP 2026-07-28 (server/discover + deterministic tools/list + MRTR tools/call, no deprecated Sampling/Roots/SSE)
-// 2. Linux Foundation A2A v1.0.0 Agent Card (/.well-known/agent-card.json) + Stateful Task API (/a2a/message:send, /a2a/tasks)
-import { randomUUID } from 'node:crypto'
+// Kristi v4.0 Open 2026 Protocols (Zero npm dependencies):
+// 1. Stateless MCP 2026-07-28 (server/discover + deterministic tools/list + MRTR tools/call + Origin 403 guard)
+// 2. Linux Foundation A2A v1.0.0 Agent Card (/.well-known/agent-card.json) with deterministic signature + Stateful Task API
+import { createHmac, randomUUID } from 'node:crypto'
 
-export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', version = '3.0.0' } = {}) {
+export const DEFAULT_ALLOWED_MCP_ORIGINS = Object.freeze([
+  'https://kristi.kmjtechno.com',
+  'https://kmjtechno.com',
+  'http://127.0.0.1',
+  'http://localhost',
+])
+
+export function validateMcpOrigin(originHeader, allowedOrigins = DEFAULT_ALLOWED_MCP_ORIGINS) {
+  if (!originHeader) return { allowed: true, reason: 'NO_BROWSER_ORIGIN' }
+  const clean = String(originHeader).trim().toLowerCase()
+  const ok = allowedOrigins.some(a => {
+    const base = String(a).toLowerCase()
+    return clean === base || clean.startsWith(`${base}:`)
+  })
+  return ok ? { allowed: true, reason: 'ORIGIN_ALLOWLISTED' } : { allowed: false, status: 403, reason: 'ORIGIN_FORBIDDEN' }
+}
+
+export function signAgentCard(card, secret) {
+  if (!secret || String(secret).length < 16) throw Error('CARD_SIGNING_SECRET_REQUIRED')
+  const { signatures: _ignored, ...unsigned } = card
+  const canonical = JSON.stringify(unsigned, Object.keys(unsigned).sort())
+  const sig = createHmac('sha256', String(secret)).update(canonical).digest('base64url')
+  return {
+    ...unsigned,
+    signatures: [{ protected: 'HS256', signature: sig }],
+  }
+}
+
+export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', version = '4.0.0' } = {}) {
   return {
     name: 'Kristi',
-    description: 'KMJ TECHNO private autonomous AI Chief of Staff with SEO/GEO growth automation, kristi@kmjtechno.com mail bridge, Tier A-D HMAC approvals, live host/site probes, and SQLite FTS5 memory.',
+    description: 'KMJ TECHNO private autonomous AI Chief of Staff & 24x7 Engineering Coordinator with CodeBridge multi-repo dispatch, Project Factory, SEO/GEO growth automation, kristi@kmjtechno.com mail bridge, Tier A-D HMAC approvals, and SQLite FTS5 memory.',
     version,
     supportedInterfaces: [
       { url: `${baseUrl}/a2a`, protocolBinding: 'HTTP+JSON', protocolVersion: '1.0' },
@@ -21,6 +49,8 @@ export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', ve
     defaultOutputModes: ['text/plain', 'application/json'],
     skills: [
       { id: 'briefing.full', name: 'Live Kristi Briefing', description: 'Live KMJ-elite server vitals, kmjtechno.com health, and mission queue summary.' },
+      { id: 'dev.orchestrate', name: '24x7 Multi-Repo Dev Orchestrator', description: 'Plans Intent-Capsule missions and bounded 3-attempt CI self-healing across all 8 KMJ repos.' },
+      { id: 'factory.scaffold', name: 'Greenfield KMJ Project Factory', description: 'Scaffolds vetted Node 24, PHP, Rust, or Python repos with AGENTS.md, pinned CI, Gitleaks, and Tier-C HMAC gate.' },
       { id: 'growth.audit', name: 'SEO & GEO Growth Audit', description: 'Automated SEO + Generative Engine Optimization (GEO) audit for kmjtechno.com.' },
       { id: 'host.vitals', name: 'Host Vitals Probe', description: 'Read-only CPU, RAM, Disk, and Uptime check.' },
       { id: 'site.health', name: 'Public Site Probe', description: 'Live HTTPS status and latency check for kmjtechno.com.' },
@@ -29,7 +59,7 @@ export function buildA2AAgentCard({ baseUrl = 'https://kristi.kmjtechno.com', ve
 }
 
 export class ProtocolBridge {
-  constructor(db, { version = '2.0.0', baseUrl = 'https://kristi.kmjtechno.com' } = {}) {
+  constructor(db, { version = '4.0.0', baseUrl = 'https://kristi.kmjtechno.com' } = {}) {
     this.db = db
     this.version = version
     this.baseUrl = baseUrl

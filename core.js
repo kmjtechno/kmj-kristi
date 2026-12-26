@@ -31,10 +31,12 @@ export class Missions {
     this.db = new DatabaseSync(path)
     this.db.exec(`
       PRAGMA busy_timeout=5000;
+      PRAGMA auto_vacuum=INCREMENTAL;
       PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS jobs(
         id TEXT PRIMARY KEY, input TEXT NOT NULL, state TEXT NOT NULL,
-        attempt INTEGER DEFAULT 0, due INTEGER DEFAULT 0, lease TEXT, result TEXT);
+        attempt INTEGER DEFAULT 0, due INTEGER DEFAULT 0, lease TEXT,
+        fence_token INTEGER NOT NULL DEFAULT 0, result TEXT);
       CREATE TABLE IF NOT EXISTS events(
         id TEXT, state TEXT, at INTEGER DEFAULT(unixepoch()));
       CREATE TRIGGER IF NOT EXISTS submitted AFTER INSERT ON jobs BEGIN
@@ -42,14 +44,41 @@ export class Missions {
       CREATE TRIGGER IF NOT EXISTS moved AFTER UPDATE OF state ON jobs BEGIN
         INSERT INTO events(id,state) VALUES(new.id,new.state); END;
       CREATE TABLE IF NOT EXISTS model_pause(id INTEGER PRIMARY KEY CHECK(id=1),until_ms INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS provider_cooldowns(
+        provider TEXT PRIMARY KEY,
+        until_ms INTEGER NOT NULL,
+        reason TEXT NOT NULL DEFAULT '429'
+      );
       CREATE TABLE IF NOT EXISTS memory(k TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
+    try {
+      this.db.exec('ALTER TABLE jobs ADD COLUMN fence_token INTEGER NOT NULL DEFAULT 0')
+    } catch {
+      // Column already exists on upgraded databases
+    }
   }
   remember(key, value) {
     if (!/^[\w.-]{1,64}$/.test(key) || !value || value.length>4096) throw Error('Invalid note')
     this.db.prepare('INSERT OR REPLACE INTO memory VALUES(?,?)').run(key,value)
   }
   recall(key) { return this.db.prepare('SELECT value FROM memory WHERE k=?').get(key)?.value ?? null }
+  setProviderCooldown(provider, untilMs, reason = '429') {
+    const p = String(provider ?? '').trim().toLowerCase()
+    if (!p || !Number.isFinite(untilMs)) return false
+    this.db.prepare(
+      'INSERT INTO provider_cooldowns(provider, until_ms, reason) VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=max(until_ms, excluded.until_ms), reason=excluded.reason'
+    ).run(p, Math.floor(untilMs), String(reason).slice(0, 64))
+    return true
+  }
+  isProviderCoolingDown(provider, now = Date.now()) {
+    const p = String(provider ?? '').trim().toLowerCase()
+    if (!p) return false
+    const row = this.db.prepare('SELECT until_ms FROM provider_cooldowns WHERE provider=?').get(p)
+    return Boolean(row && row.until_ms > now)
+  }
+  clearProviderCooldown(provider) {
+    return this.db.prepare('DELETE FROM provider_cooldowns WHERE provider=?').run(String(provider ?? '').trim().toLowerCase()).changes > 0
+  }
   add(input,id=randomUUID()) {
     if (!/^[\w.-]{1,100}$/.test(id)) throw Error('Invalid ID')
     const data=JSON.stringify(parse(input))
@@ -58,7 +87,7 @@ export class Missions {
     return id
   }
   get(id) { return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) }
-  list() { return this.db.prepare('SELECT id,state,attempt FROM jobs ORDER BY rowid DESC LIMIT 50').all() }
+  list() { return this.db.prepare('SELECT id,state,attempt,fence_token FROM jobs ORDER BY rowid DESC LIMIT 50').all() }
   resume(id) {
     return this.db.prepare("UPDATE jobs SET state='queued',due=0,attempt=0 WHERE id=? AND state IN ('blocked','failed')").run(id).changes
   }
@@ -89,7 +118,7 @@ export class Missions {
     // Never auto-replay a model submission after an ambiguous crash.
     this.db.exec(`UPDATE jobs SET state='blocked',lease=NULL WHERE state='running'
       AND due<=unixepoch() AND (json_extract(input,'$.action')='ask' OR attempt>=3)`)
-    return this.db.prepare(`UPDATE jobs SET state='running',lease=?,due=unixepoch()+180,attempt=attempt+1
+    return this.db.prepare(`UPDATE jobs SET state='running',lease=?,fence_token=fence_token+1,due=unixepoch()+180,attempt=attempt+1
       WHERE rowid=(SELECT rowid FROM jobs WHERE state IN ('queued','running') AND due<=unixepoch()
       AND attempt<3 AND (state='queued' OR json_extract(input,'$.action')!='ask')
       AND (json_extract(input,'$.action')!='ask' OR (
@@ -99,6 +128,10 @@ export class Missions {
       ORDER BY rowid LIMIT 1) RETURNING *`).get(randomUUID())
   }
   finish(job,state,result) {
+    if (Number.isInteger(job?.fence_token)) {
+      return this.db.prepare(`UPDATE jobs SET state=?,result=?,lease=NULL,due=unixepoch()+?
+        WHERE id=? AND lease=? AND fence_token=? AND state='running'`).run(state,JSON.stringify(result),2**job.attempt,job.id,job.lease,job.fence_token).changes
+    }
     return this.db.prepare(`UPDATE jobs SET state=?,result=?,lease=NULL,due=unixepoch()+?
       WHERE id=? AND lease=? AND state='running'`).run(state,JSON.stringify(result),2**job.attempt,job.id,job.lease).changes
   }

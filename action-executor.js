@@ -1,6 +1,8 @@
-// Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v2.2.
+// Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v4.0.
 // Zero external dependencies, zero shell execution; privileged host actions remain receipt-gated for the root supervisor.
 import { collectLiveBriefing } from './jarvis-core.js'
+import { findFleetRepo } from './dev-orchestrator.js'
+import { generateProjectPlan } from './project-factory.js'
 
 export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'dream.consolidate',
@@ -9,6 +11,9 @@ export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'memory.prune_stale',
   'growth.audit',
   'mail.send_kristi',
+  'dev.plan_mission',
+  'dev.ci_repair_check',
+  'factory.scaffold_preview',
 ])
 
 export const HOST_SUPERVISOR_ACTIONS = Object.freeze([
@@ -28,10 +33,65 @@ export async function executeApprovedAction(approved, {
   watchdog = null,
   mailBridge = null,
   growth = null,
+  ciHealer = null,
   now = Date.now(),
 } = {}) {
   const action = String(approved?.action ?? '').trim()
   const target = String(approved?.target ?? 'ecosystem').trim()
+
+  if (action === 'dev.plan_mission') {
+    const repo = findFleetRepo(target)
+    if (!repo) return { executed: false, status: 'UNKNOWN_FLEET_REPO', detail: `Repo "${target}" is not registered in KMJ_REPO_FLEET.` }
+    dream?.recordEvent('dev_mission_planned', { repo: repo.repo, device: repo.device, host: repo.host }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Mission route prepared for ${repo.repo} on ${repo.device} (${repo.host}, stack: ${repo.stack}).`,
+      result: repo,
+    }
+  }
+
+  if (action === 'dev.ci_repair_check') {
+    if (!ciHealer) return { executed: false, status: 'CI_HEALER_UNAVAILABLE', detail: 'CI Self-Heal loop is not attached.' }
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    const decision = ciHealer.evaluate({
+      repo: payload.repo || target,
+      prNumber: payload.prNumber || 1,
+      headSha: payload.headSha || '0000000000000000000000000000000000000000',
+      conclusion: payload.conclusion || 'failure',
+      commitMessage: payload.commitMessage || '',
+      now,
+    })
+    dream?.recordEvent('dev_ci_repair', { repo: payload.repo || target, action: decision.action, attempts: decision.attempts }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `CI check for ${payload.repo || target}: ${decision.action} (attempt ${decision.attempts}).`,
+      result: decision,
+    }
+  }
+
+  if (action === 'factory.scaffold_preview') {
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    const plan = generateProjectPlan({
+      name: payload.name || target,
+      blueprint: payload.blueprint || 'node24-zero-dep-service',
+      description: payload.description || 'KMJ TECHNO project',
+    })
+    dream?.recordEvent('factory_scaffold_preview', { repo: plan.repository, blueprint: plan.blueprint, files: plan.fileList.length }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Scaffold verified for ${plan.repository} (${plan.blueprint}, ${plan.fileList.length} files, sha256 ${plan.manifestHash.slice(0, 12)}).`,
+      result: { repository: plan.repository, blueprint: plan.blueprint, fileList: plan.fileList, manifestHash: plan.manifestHash },
+    }
+  }
 
   if (action === 'mail.send_kristi') {
     if (!mailBridge) return { executed: false, status: 'MAIL_UNAVAILABLE', detail: 'Kristi MailBridge is not attached.' }
