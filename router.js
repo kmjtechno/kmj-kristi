@@ -1,6 +1,7 @@
 // Deterministic-first Jarvis Router, Dynamic Top-K FTS5 Tool Registry, and Alertmanager-style Heartbeat.
 // Consumes 0 LLM tokens for known commands, standing intents, approvals, and deduplicated alerts.
 import { answer as readOnlyAnswer } from './assistant.js'
+import { normalizeSpokenText } from './voice-engine.js'
 
 function ftsTokens(raw) {
   const tokens = String(raw ?? '')
@@ -164,7 +165,8 @@ export class Heartbeat {
 }
 
 export function routeOwnerMessage(input, { queue, remote = null, memory = null, gate = null, registry = null, heartbeat = null, now = Date.now() }) {
-  const raw = String(input ?? '').trim()
+  const rawOriginal = String(input ?? '').trim()
+  const raw = rawOriginal.startsWith('/') ? rawOriginal : normalizeSpokenText(rawOriginal)
   if (!raw) return { llmRequired: false, route: 'empty', text: 'Send a command or question.' }
 
   // 1. 0-token governance commands (/pending, /approve, /reject, /mute)

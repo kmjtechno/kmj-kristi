@@ -293,7 +293,11 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 <div id="kristiVoiceModal" class="voice-modal hidden">
   <div class="stack" style="align-items:center">
     <div class="kv-status" id="kvStatus">KRISTI AI LIVE VOICE</div>
-    <small class="sub" id="kvSub">Hands-free Hinglish / English neural assistant</small>
+    <small class="sub" id="kvSub">Hands-free Hinglish / Indian English neural assistant</small>
+    <select id="kvLangSel" style="margin-top:4px;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px">
+      <option value="en-IN">Hinglish / India English (Best)</option>
+      <option value="hi-IN">Shuddh Hindi (Devanagari)</option>
+    </select>
   </div>
   <div class="orb-wrap" id="kvOrbBtn">
     <div class="orb-ring"></div>
@@ -1259,17 +1263,129 @@ document.getElementById('mailQueueForm').onsubmit = async e => {
   } catch(err){ showToast(err.message, true); }
 };
 
-// Hinglish Voice Mic + Continuous Hands-Free Kristi AI Live Voice Mode
+// Hinglish Voice Intelligence: Smart Indian Voice Picker, Clean Chunked TTS & Live Interim STT
 const micBtn = document.getElementById('micBtn');
+const kvLangSel = document.getElementById('kvLangSel');
+let VOICE_LANG = localStorage.getItem('kristi_voice_lang') || 'en-IN';
+if (kvLangSel) {
+  kvLangSel.value = VOICE_LANG;
+  kvLangSel.onchange = () => {
+    VOICE_LANG = kvLangSel.value || 'en-IN';
+    localStorage.setItem('kristi_voice_lang', VOICE_LANG);
+    showToast('Voice language: ' + (VOICE_LANG === 'hi-IN' ? 'Shuddh Hindi' : 'Hinglish / India English'));
+  };
+}
+
+let CACHED_VOICES = [];
+function loadTtsVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const v = window.speechSynthesis.getVoices() || [];
+  if (v.length) CACHED_VOICES = v;
+  return CACHED_VOICES;
+}
+if ('speechSynthesis' in window) {
+  loadTtsVoices();
+  window.speechSynthesis.onvoiceschanged = loadTtsVoices;
+}
+
+function cleanSpeechText(raw) {
+  let s = String(raw || '');
+  s = s.replace(/https?:\\/\\/([a-z0-9.-]+)(?:\\/[^\\s)]*)?/gi, (_, h) => h.replace(/\\./g, ' dot '));
+  s = s.replace(/\\x60\\x60\\x60[\\s\\S]*?\\x60\\x60\\x60/g, ' code snippet ').replace(/\\x60([^\\x60]+)\\x60/g, '$1');
+  s = s.replace(/\\b[a-f0-9]{12,40}\\b/gi, '');
+  s = s.replace(/[•*#_~>|[\\]{}]/g, ' ').replace(/[·→←✅❌🚀⚡🛡️🧠💬]/g, ', ');
+  s = s.replace(/\\bKMJ\\b/g, 'K M J').replace(/\\bSEO\\b/g, 'S E O').replace(/\\bGEO\\b/g, 'G E O')
+       .replace(/\\bSSL\\b/g, 'S S L').replace(/\\bCPU\\b/g, 'C P U').replace(/\\bAPI\\b/g, 'A P I')
+       .replace(/\\bVPS\\b/g, 'V P S').replace(/\\bCI\\b/g, 'C I').replace(/\\bPR\\b/g, 'P R')
+       .replace(/\\b(\\d+)\\s*ms\\b/gi, '$1 milliseconds').replace(/(\\d+)\\s*%/g, '$1 percent')
+       .replace(/\\b(\\d+)\\s*\\/\\s*100\\b/g, '$1 out of 100');
+  const sents = s.split(/(?<=[.!?।])\\s+|\\n+/).map(p => p.replace(/\\s+/g, ' ').replace(/^[,;:\\s-]+|[,;:\\s-]+$/g, '').trim()).filter(Boolean);
+  const chunks = [];
+  let total = 0;
+  for (const sent of sents) {
+    if (total >= 420) break;
+    let piece = sent;
+    if (piece.length > (420 - total)) {
+      const cut = piece.slice(0, 420 - total);
+      const sp = cut.lastIndexOf(' ');
+      piece = (sp > 20 ? cut.slice(0, sp) : cut).trim();
+    }
+    while (piece.length > 160) {
+      const sub = piece.slice(0, 160);
+      const brk = Math.max(sub.lastIndexOf(', '), sub.lastIndexOf(' '));
+      const head = (brk > 40 ? piece.slice(0, brk) : sub).trim();
+      if (head) chunks.push(head);
+      piece = piece.slice(head.length).replace(/^[\\s,]+/, '').trim();
+    }
+    if (piece) chunks.push(piece);
+    total += sent.length + 1;
+  }
+  return chunks;
+}
+
+function pickBestIndianVoice(text) {
+  const voices = loadTtsVoices();
+  const dev = (String(text || '').match(/[\\u0900-\\u097F]/g) || []).length;
+  const lat = (String(text || '').match(/[A-Za-z]/g) || []).length;
+  const targetLang = dev > lat ? 'hi-IN' : 'en-IN';
+  const match = voices.filter(v => (v.lang || '').toLowerCase().replace('_', '-') === targetLang.toLowerCase());
+  const pick = match.find(v => /google|microsoft|neural|natural|swara|neerja|heera/i.test(v.name))
+    || match[0]
+    || voices.find(v => (v.lang || '').toLowerCase().startsWith(targetLang.slice(0, 2)))
+    || null;
+  return { voice: pick, lang: targetLang };
+}
+
+function speakClean(text, onDone) {
+  if (!('speechSynthesis' in window)) { if (onDone) onDone(); return; }
+  window.speechSynthesis.cancel();
+  const chunks = cleanSpeechText(text);
+  if (!chunks.length) { if (onDone) onDone(); return; }
+  const { voice, lang } = pickBestIndianVoice(chunks.join(' '));
+  let idx = 0;
+  const next = () => {
+    if (idx >= chunks.length) { if (onDone) onDone(); return; }
+    const u = new SpeechSynthesisUtterance(chunks[idx++]);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.rate = 0.96;
+    u.pitch = 1.04;
+    u.onend = next;
+    u.onerror = () => { if (onDone) onDone(true); };
+    window.speechSynthesis.speak(u);
+  };
+  next();
+}
+
+function pickBestWebTranscript(result) {
+  const kmjRe = /\\b(kristi|kmj|kmjtechno|codebridge|omnidesk|cinecore|server|status|briefing|ecosystem|seo|dev|fleet|project|yaad|approvals|email|ssl)\\b/i;
+  let best = '';
+  let bestScore = -1;
+  for (let i = 0; i < (result?.length || 0); i++) {
+    const t = String(result[i]?.transcript || '').trim();
+    if (!t) continue;
+    const conf = result[i]?.confidence > 0 ? result[i].confidence : 0.7;
+    const score = conf + (kmjRe.test(t) ? 0.2 : 0);
+    if (score > bestScore) { bestScore = score; best = t; }
+  }
+  return best;
+}
+
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SpeechRec) { micBtn.style.display = 'none'; }
 else {
   const rec = new SpeechRec();
-  rec.lang = 'hi-IN'; rec.interimResults = false;
+  rec.interimResults = true;
+  rec.maxAlternatives = 3;
   rec.onstart = () => { micBtn.classList.add('rec'); micBtn.textContent = '...'; };
   rec.onend = () => { micBtn.classList.remove('rec'); micBtn.textContent = 'Mic'; };
-  rec.onresult = e => { const t = e.results?.[0]?.[0]?.transcript || ''; if (t) { document.getElementById('msgInput').value = t; sendChat(t); } };
-  micBtn.onclick = () => { try { rec.start(); } catch {} };
+  rec.onresult = e => {
+    const res = e.results?.[e.results.length - 1];
+    const t = pickBestWebTranscript(res);
+    if (t) document.getElementById('msgInput').value = t;
+    if (res?.isFinal && t) { sendChat(t); document.getElementById('msgInput').value = ''; }
+  };
+  micBtn.onclick = () => { try { rec.lang = VOICE_LANG; rec.start(); } catch {} };
 }
 
 document.getElementById('briefMeBtn').onclick = async () => {
@@ -1277,12 +1393,7 @@ document.getElementById('briefMeBtn').onclick = async () => {
   try {
     const b = await api('/api/briefing');
     addMsg(b.summary, '');
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(String(b.summary).replace(/[•]/g, '').slice(0, 320));
-      u.lang = 'hi-IN';
-      window.speechSynthesis.speak(u);
-    }
+    speakClean(b.summary);
     refresh();
   } catch (e) { if (e.message !== 'AUTH') showToast(e.message, true); }
 };
@@ -1307,12 +1418,11 @@ function kvSpeakAndLoop(text) {
     return;
   }
   setKvState('speaking', 'KRISTI AI SPEAKING...', text);
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(String(text).replace(/[•*]/g, '').slice(0, 320));
-  u.lang = 'hi-IN';
-  u.onend = () => { if (kvActive) setTimeout(startKvListen, 350); };
-  u.onerror = () => { if (kvActive) setKvState('', 'TAP ORB TO SPEAK'); };
-  window.speechSynthesis.speak(u);
+  speakClean(text, err => {
+    if (!kvActive) return;
+    if (err) { setKvState('', 'TAP ORB TO SPEAK'); return; }
+    setTimeout(() => { if (kvActive && !window.speechSynthesis.speaking) startKvListen(); }, 650);
+  });
 }
 
 function startKvListen() {
@@ -1322,20 +1432,27 @@ function startKvListen() {
     return;
   }
   try {
+    if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
     if (kvRec) { try { kvRec.abort(); } catch {} }
     kvRec = new SpeechRec();
-    kvRec.lang = 'hi-IN';
-    kvRec.interimResults = false;
-    kvRec.onstart = () => setKvState('listening', 'LISTENING... BOLIYE');
-    kvRec.onerror = () => { if (kvActive) setKvState('', 'TAP ORB TO SPEAK'); };
+    kvRec.lang = VOICE_LANG;
+    kvRec.interimResults = true;
+    kvRec.maxAlternatives = 3;
+    kvRec.onstart = () => setKvState('listening', 'LISTENING (' + VOICE_LANG + ')... BOLIYE');
+    kvRec.onerror = ev => { if (kvActive) setKvState('', ev?.error === 'no-speech' ? 'KUCH SUNAI NAHI DIYA — TAP ORB' : 'TAP ORB TO SPEAK'); };
     kvRec.onresult = async e => {
-      const spoken = e.results?.[0]?.[0]?.transcript || '';
+      const res = e.results?.[e.results.length - 1];
+      const spoken = pickBestWebTranscript(res);
       if (!spoken || !kvActive) return;
+      if (!res?.isFinal) {
+        setKvState('listening', 'HEARING...', '"' + spoken + '"');
+        return;
+      }
       setKvState('thinking', 'KRISTI AI THINKING...', '"' + spoken + '"');
       const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
       addMsg(spoken, 'me');
       try {
-        const r = await api('/api/chat', { text: spoken, history: recentHistory });
+        const r = await api('/api/chat', { text: spoken, history: recentHistory, fromVoice: true });
         const out = r.reply || r.text || r.message || 'Done.';
         addMsg(out, '');
         refresh();

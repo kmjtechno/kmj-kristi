@@ -5,7 +5,7 @@ import { routeOwnerMessage } from './router.js'
 const TG_API = 'https://api.telegram.org'
 const GROQ_STT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
 const MAX_VOICE_BYTES = 20 * 1024 * 1024
-const KMJ_VOICE_PROMPT = 'KMJ TECHNO, Kristi, CodeBridge, Main Platform, ModelFabric, Groq, OpenRouter, PR, CI, deploy, backup, revenue, licenses.'
+const KMJ_VOICE_PROMPT = 'KMJ TECHNO, Kristi AI, CodeBridge, Main Platform, OmniDesk, CineCore, Calibration Studio, ModelFabric, Groq, OpenRouter, server status, dev fleet, SEO audit, yaad rakho, naya project banao.'
 
 export function approvalKeyboard(proposal) {
   if (!proposal?.callbackData || Buffer.byteLength(proposal.callbackData, 'utf8') > 64) {

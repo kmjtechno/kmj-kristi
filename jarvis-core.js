@@ -6,6 +6,7 @@ import { cpus, freemem, hostname, loadavg, totalmem, uptime } from 'node:os'
 import { connect as tlsConnect } from 'node:tls'
 import { KMJ_REPO_FLEET } from './dev-orchestrator.js'
 import { PROJECT_BLUEPRINTS, proposeNewProject } from './project-factory.js'
+import { normalizeSpokenText } from './voice-engine.js'
 
 export const ALLOWED_SYSTEMD_UNITS = Object.freeze([
   'nginx',
@@ -327,7 +328,7 @@ export async function executeTierATool(toolName, args = {}, { queue, gate, memor
 
 // Natural Hinglish/English Jarvis Instant Commands (0 LLM tokens, live execution!)
 export async function tryJarvisInstantAction(rawText, deps) {
-  const raw = String(rawText ?? '').trim()
+  const raw = normalizeSpokenText(rawText)
   if (!raw) return null
   const low = raw.toLowerCase()
 
