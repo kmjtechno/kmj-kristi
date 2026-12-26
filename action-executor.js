@@ -1,5 +1,8 @@
 // Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v4.0.
 // Zero external dependencies, zero shell execution; privileged host actions remain receipt-gated for the root supervisor.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
 import { collectLiveBriefing } from './jarvis-core.js'
 import { findFleetRepo } from './dev-orchestrator.js'
 import { generateProjectPlan } from './project-factory.js'
@@ -14,6 +17,7 @@ export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'dev.plan_mission',
   'dev.ci_repair_check',
   'factory.scaffold_preview',
+  'factory.create_project',
 ])
 
 export const HOST_SUPERVISOR_ACTIONS = Object.freeze([
@@ -34,6 +38,7 @@ export async function executeApprovedAction(approved, {
   mailBridge = null,
   growth = null,
   ciHealer = null,
+  projectsDir = null,
   now = Date.now(),
 } = {}) {
   const action = String(approved?.action ?? '').trim()
@@ -90,6 +95,40 @@ export async function executeApprovedAction(approved, {
       status: 'EXECUTED',
       detail: `Scaffold verified for ${plan.repository} (${plan.blueprint}, ${plan.fileList.length} files, sha256 ${plan.manifestHash.slice(0, 12)}).`,
       result: { repository: plan.repository, blueprint: plan.blueprint, fileList: plan.fileList, manifestHash: plan.manifestHash },
+    }
+  }
+
+  if (action === 'factory.create_project') {
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    const rawName = payload.name || target.replace(/^kmjtechno\//i, '')
+    const plan = generateProjectPlan({
+      name: rawName,
+      blueprint: payload.blueprint || 'node24-zero-dep-service',
+      description: payload.description || 'KMJ TECHNO autonomous project',
+    })
+    const baseRoot = resolve(projectsDir || join(process.env.KRISTI_HOME || join(homedir(), '.kmj-kristi'), 'projects'))
+    const dest = resolve(baseRoot, plan.name)
+    if (!dest.startsWith(baseRoot + sep)) {
+      return { executed: false, status: 'INVALID_PROJECT_PATH', detail: 'Refused unsafe project directory path.' }
+    }
+    mkdirSync(dest, { recursive: true, mode: 0o700 })
+    for (const [relPath, content] of Object.entries(plan.files)) {
+      const full = resolve(dest, relPath)
+      if (!full.startsWith(dest + sep)) {
+        return { executed: false, status: 'INVALID_FILE_PATH', detail: `Refused unsafe file path: ${relPath}` }
+      }
+      mkdirSync(dirname(full), { recursive: true, mode: 0o700 })
+      writeFileSync(full, content, { encoding: 'utf8', mode: 0o600 })
+    }
+    dream?.recordEvent('factory_project_materialized', { repo: plan.repository, blueprint: plan.blueprint, files: plan.fileList.length, manifestHash: plan.manifestHash }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Greenfield project ${plan.repository} (${plan.blueprint}) materialized: ${plan.fileList.length} files written (sha256 ${plan.manifestHash.slice(0, 12)}).`,
+      result: { repository: plan.repository, blueprint: plan.blueprint, fileList: plan.fileList, manifestHash: plan.manifestHash, dir: dest },
     }
   }
 

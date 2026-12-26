@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { statfsSync } from 'node:fs'
 import { cpus, freemem, hostname, loadavg, totalmem, uptime } from 'node:os'
 import { connect as tlsConnect } from 'node:tls'
+import { KMJ_REPO_FLEET } from './dev-orchestrator.js'
+import { PROJECT_BLUEPRINTS, proposeNewProject } from './project-factory.js'
 
 export const ALLOWED_SYSTEMD_UNITS = Object.freeze([
   'nginx',
@@ -391,6 +393,38 @@ export async function tryJarvisInstantAction(rawText, deps) {
   if (/^(?:(?:kmj\s+)?ecosystem(?:\s+status|\s+check|\s+batao)?|sab\s+projects?(?:\s+ka\s+status)?|all\s+projects?)$/i.test(low) && deps.ecosystem) {
     const snap = await deps.ecosystem.scan({ remote: deps.remote || null })
     return { route: 'kristi_ecosystem', reply: deps.ecosystem.formatBrief(snap) }
+  }
+
+  // 1h. 24x7 Dev Fleet & CI Self-Heal status (0 LLM tokens)
+  if (/^(?:dev\s+fleet|dev\s+repos?|ci\s+status|ci\s+repairs?|24x7\s+dev)$/i.test(low)) {
+    const repos = KMJ_REPO_FLEET.map(r => `• ${r.id} (${r.host} · ${r.stack})`)
+    const reps = deps.ciHeal ? deps.ciHeal.summary(5) : []
+    const ciLines = reps.length
+      ? `\n\nCI Self-Heal:\n${reps.map(r => `• ${r.repo} #${r.pr_number}: ${r.status} (${r.attempts} tries)`).join('\n')}`
+      : '\n\nCI Self-Heal: 0 active repairs.'
+    return { route: 'kristi_dev_fleet', reply: `KMJ 24x7 Dev Fleet (${KMJ_REPO_FLEET.length} repos):\n${repos.join('\n')}${ciLines}` }
+  }
+
+  // 1i. Greenfield Project Factory Blueprints (0 LLM tokens)
+  if (/^(?:factory\s+blueprints?|project\s+blueprints?|naya\s+project\s+blueprints?)$/i.test(low)) {
+    const lines = PROJECT_BLUEPRINTS.map(b => `• ${b}`)
+    return {
+      route: 'kristi_factory_blueprints',
+      reply: `KMJ Project Factory Blueprints (Zero-Dep + Day-1 CI + Gitleaks):\n${lines.join('\n')}\n\nBanao command: "naya project banao kmj-<naam> <blueprint>"`,
+    }
+  }
+
+  // 1j. Hinglish Greenfield Project Factory Proposal (Tier-C 1-Tap Approval, 0 LLM tokens)
+  const facMatch = raw.match(/^(?:naya\s+project\s+banao|create\s+project|scaffold\s+project)\s+(kmj-[a-z0-9][a-z0-9-]{1,48})(?:\s+([a-z0-9-]+))?(?:\s+(.+))?$/i)
+  if (facMatch && deps.gate) {
+    const name = facMatch[1].toLowerCase()
+    const maybeBp = facMatch[2] && PROJECT_BLUEPRINTS.includes(facMatch[2]) ? facMatch[2] : 'node24-zero-dep-service'
+    const desc = (facMatch[2] && !PROJECT_BLUEPRINTS.includes(facMatch[2]) ? `${facMatch[2]} ${facMatch[3] || ''}` : (facMatch[3] || '')).trim() || `KMJ TECHNO ${name} project`
+    const { plan, proposal } = proposeNewProject(deps.gate, { name, blueprint: maybeBp, description: desc, origin: 'owner' })
+    return {
+      route: 'kristi_factory_propose',
+      reply: `Tier-C Proposal ready (${proposal.id}) for ${plan.repository} (${plan.blueprint}, ${plan.fileList.length} files, sha256 ${plan.manifestHash.slice(0, 12)}). Approve tab mein 1-tap approve karte hi scaffold disk par materialize ho jayega.`,
+    }
   }
 
   // 2. Full Kristi Briefing

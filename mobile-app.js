@@ -1392,7 +1392,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, projectsDir = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
 
@@ -1838,7 +1838,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
           const instant = await tryJarvisInstantAction(body.text, kristiDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'instant', route: instant.route, reply: instant.reply })
@@ -1915,6 +1915,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             watchdog,
             mailBridge,
             growth,
+            ciHealer: ciHealLoop,
+            projectsDir,
           })
           dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target, executed: execution.executed }, 'owner')
           sendJson(res, 200, {
