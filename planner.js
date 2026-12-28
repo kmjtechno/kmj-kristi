@@ -16,8 +16,44 @@ const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
 const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const OPENROUTER_CHAT_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
+const GEMINI_OPENAI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+const NVIDIA_CHAT_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions'
 const DEFAULT_OPENROUTER_FREE_MODEL = 'openrouter/free'
+const DEFAULT_CLOUDFLARE_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash'
+const DEFAULT_NVIDIA_MODEL = 'meta/llama-3.3-70b-instruct'
 const DEFAULT_OLLAMA_MODEL = 'qwen2.5-coder:7b'
+
+export const FREE_LLM_PROVIDERS = Object.freeze([
+  { id: 'modelfabric', tier: 1, trainsOnData: false, cardRequired: false },
+  { id: 'groq', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'cloudflare', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'openrouter', tier: 2, trainsOnData: null, cardRequired: false },
+  { id: 'gemini', tier: 2, trainsOnData: true, cardRequired: false },
+  { id: 'nvidia', tier: 2, trainsOnData: true, cardRequired: false },
+  { id: 'ollama', tier: 3, trainsOnData: false, cardRequired: false },
+])
+
+export function getFreeLlmPoolStatus(env = process.env) {
+  const has = (name) => Boolean(String(env?.[name] ?? '').trim())
+  const configuredMap = {
+    modelfabric: has('KMJ_AI_KEY') || has('MODELFABRIC_API_KEY') || has('KRISTI_AI_KEY'),
+    groq: has('GROQ_API_KEY'),
+    cloudflare: has('CLOUDFLARE_ACCOUNT_ID') && has('CLOUDFLARE_API_TOKEN'),
+    openrouter: has('OPENROUTER_API_KEY'),
+    gemini: has('GEMINI_API_KEY') || has('GOOGLE_AI_API_KEY'),
+    nvidia: has('NVIDIA_API_KEY'),
+    ollama: has('OLLAMA_URL') || has('KRISTI_LOCAL_AI_ENDPOINT'),
+  }
+  return FREE_LLM_PROVIDERS.map((p, idx) => ({
+    priority: idx + 1,
+    id: p.id,
+    tier: p.tier,
+    cardRequired: p.cardRequired,
+    sensitiveAllowed: p.trainsOnData === false,
+    configured: Boolean(configuredMap[p.id]),
+  }))
+}
 
 function parseCooldownMs(res, defaultSec = 30) {
   const retry = res?.headers?.get?.('retry-after')?.trim() ?? ''
@@ -160,15 +196,23 @@ export function createModelFabricAnswerFn({
   endpoint = DEFAULT_AI_ENDPOINT,
   key = '',
   groqKey = '',
+  cloudflareAccountId = '',
+  cloudflareToken = '',
+  cloudflareModel = DEFAULT_CLOUDFLARE_MODEL,
   openRouterKey = '',
   openRouterModel = DEFAULT_OPENROUTER_FREE_MODEL,
+  geminiKey = '',
+  geminiModel = DEFAULT_GEMINI_MODEL,
+  nvidiaKey = '',
+  nvidiaModel = DEFAULT_NVIDIA_MODEL,
   ollamaUrl = '',
   ollamaModel = DEFAULT_OLLAMA_MODEL,
   mode = 'chat',
   cooldownStore = null,
   fetchImpl = fetch,
 } = {}) {
-  if (!key && !groqKey && !openRouterKey && !ollamaUrl) return null
+  const hasCloudflare = Boolean(cloudflareAccountId && cloudflareToken)
+  if (!key && !groqKey && !hasCloudflare && !openRouterKey && !geminiKey && !nvidiaKey && !ollamaUrl) return null
   const localCooldowns = new Map()
   const isCooling = (name, now) => {
     if (cooldownStore?.isProviderCoolingDown) return cooldownStore.isProviderCoolingDown(name, now)
@@ -183,12 +227,13 @@ export function createModelFabricAnswerFn({
   return async (combinedPrompt, promptObj = null, opts = {}) => {
     const now = opts.now ?? Date.now()
     const effectiveMode = opts.mode || mode
+    const isSensitive = Boolean(opts.sensitive)
     const maxTokens = effectiveMode === 'code' ? 4096 : 512
     const messages = promptObj
       ? [{ role: 'system', content: promptObj.system }, { role: 'user', content: promptObj.user }]
       : [{ role: 'user', content: String(combinedPrompt ?? '') }]
 
-    // Tier 1/2: KMJ ModelFabric strict-free-cloud
+    // Tier 1: KMJ ModelFabric strict-free-cloud
     if (key && endpoint && !isCooling('modelfabric', now)) {
       if (/^kmjmf_[A-Za-z0-9]{48}$/.test(key)) {
         const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
@@ -215,7 +260,7 @@ export function createModelFabricAnswerFn({
       }
     }
 
-    // Tier 2: Groq Free (fast triage / coding)
+    // Tier 2a: Groq Free (fast LPU, does not train on API data)
     if (groqKey && !isCooling('groq', now)) {
       try {
         const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
@@ -230,8 +275,24 @@ export function createModelFabricAnswerFn({
       }
     }
 
-    // Tier 2b: OpenRouter :free
-    if (openRouterKey && !isCooling('openrouter', now)) {
+    // Tier 2b: Cloudflare Workers AI (10,000 free Neurons/day, does not train on API data)
+    if (hasCloudflare && !isCooling('cloudflare', now)) {
+      try {
+        const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccountId)}/ai/v1/chat/completions`
+        const res = await postChatJson(cfUrl, cloudflareToken, { model: cloudflareModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? data?.result?.response ?? ''
+          if (text) return text
+        }
+        if (res.status === 429) tripCooldown('cloudflare', res, now)
+      } catch {
+        // Fail over to next free provider
+      }
+    }
+
+    // Tier 2c: OpenRouter :free (multi-provider rotating free models; skip when sensitive)
+    if (openRouterKey && !isSensitive && !isCooling('openrouter', now)) {
       try {
         const res = await postChatJson(
           OPENROUTER_CHAT_ENDPOINT,
@@ -246,6 +307,36 @@ export function createModelFabricAnswerFn({
           if (text) return text
         }
         if (res.status === 429 || res.status === 402) tripCooldown('openrouter', res, now)
+      } catch {
+        // Fail over to next free provider
+      }
+    }
+
+    // Tier 2d: Google AI Studio Gemini OpenAI-compatible (non-sensitive tasks only)
+    if (geminiKey && !isSensitive && !isCooling('gemini', now)) {
+      try {
+        const res = await postChatJson(GEMINI_OPENAI_ENDPOINT, geminiKey, { model: geminiModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? ''
+          if (text) return text
+        }
+        if (res.status === 429) tripCooldown('gemini', res, now)
+      } catch {
+        // Fail over to next free provider
+      }
+    }
+
+    // Tier 2e: NVIDIA Build NIM free dev/prototyping tier (non-sensitive tasks only)
+    if (nvidiaKey && !isSensitive && !isCooling('nvidia', now)) {
+      try {
+        const res = await postChatJson(NVIDIA_CHAT_ENDPOINT, nvidiaKey, { model: nvidiaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? ''
+          if (text) return text
+        }
+        if (res.status === 429) tripCooldown('nvidia', res, now)
       } catch {
         // Fail over to local inference
       }

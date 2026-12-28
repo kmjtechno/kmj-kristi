@@ -20,6 +20,7 @@ import { GrowthEngine } from './growth-engine.js'
 import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { EcosystemCoordinator } from './ecosystem.js'
 import { CiSelfHealLoop } from './dev-orchestrator.js'
+import { SupremeOrchestrator } from './supreme-orchestrator.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -86,10 +87,14 @@ if (import.meta.main) {
   const answerFn = createModelFabricAnswerFn({
     endpoint: cfg.aiEndpoint,
     key: cfg.aiKey,
-    groqKey: cfg.groqKey,
+    groqKey: cfg.groqKey || process.env.GROQ_API_KEY || '',
+    cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID || '',
+    cloudflareToken: process.env.CLOUDFLARE_API_TOKEN || '',
     openRouterKey: process.env.OPENROUTER_API_KEY || '',
-    localEndpoint: process.env.KRISTI_LOCAL_AI_ENDPOINT || '',
-    db: queue.db,
+    geminiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
+    nvidiaKey: process.env.NVIDIA_API_KEY || '',
+    ollamaUrl: process.env.OLLAMA_URL || process.env.KRISTI_LOCAL_AI_ENDPOINT || '',
+    cooldownStore: memory,
   })
   const aiReady = Boolean(answerFn)
   const tgActive = Boolean(cfg.tgToken && cfg.tgOwnerId)
@@ -112,6 +117,8 @@ if (import.meta.main) {
   const mailBridge = new MailBridge(queue.db, { fromEmail: process.env.KRISTI_EMAIL || DEFAULT_KRISTI_EMAIL })
   const ecosystem = new EcosystemCoordinator(queue.db)
   const ciHeal = new CiSelfHealLoop(queue.db)
+  const supreme = new SupremeOrchestrator(queue.db)
+  let lastSupremeRunMs = 0
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -153,6 +160,14 @@ if (import.meta.main) {
           const escalated = rows.filter(r => r.status === 'escalated' || r.status === 'flaky_quarantine').length
           return `CI Watch: ${rows.length} tracked, ${escalated} need owner review`
         }
+        if (action === 'ecosystem.scan') {
+          const snap = await ecosystem.scan({ remote: currentRemote(), services: watchdog.lastServices })
+          return `Ecosystem: ${snap.healthyCount}/${snap.totalCount} healthy`
+        }
+        if (action === 'supreme.cycle') {
+          const c = await supreme.runCycle({ ecosystem, queue, gate, dream, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), watchdog, ciHeal })
+          return `Supreme: ${c.healthScore}/100 (${c.autoHealed.length} healed, ${c.escalations.length} owner decisions)`
+        }
         return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), growth, alerts: watchdog.activeAlerts })) || 'OK'
       },
       onNotify: async entry => {
@@ -160,6 +175,29 @@ if (import.meta.main) {
         await webPush.sendAll({ title: `Kristi Routine: ${entry.name}`, body: entry.result.slice(0, 180), url: '/', urgency: entry.failed ? 'high' : 'normal' }).catch(() => {})
       },
     }).catch(() => {})
+    // Supreme Orchestrator 5-minute autonomous observe + Tier-B self-heal + exception-only owner escalation
+    if ((Date.now() - lastSupremeRunMs) >= 5 * 60000) {
+      lastSupremeRunMs = Date.now()
+      const cycle = await supreme.runCycle({
+        ecosystem,
+        queue,
+        gate,
+        dream,
+        remote: currentRemote(),
+        hostVitals: () => readHostVitals(tgActive),
+        watchdog,
+        ciHeal,
+      }).catch(() => null)
+      if (cycle?.newlyNotifiable?.length && heartbeat.mutedUntil() <= Date.now()) {
+        const top = cycle.newlyNotifiable[0]
+        await webPush.sendAll({
+          title: `Kristi Decision Needed: ${top.title}`,
+          body: `${top.detail} (${cycle.newlyNotifiable.length} item${cycle.newlyNotifiable.length > 1 ? 's' : ''})`,
+          url: '/',
+          urgency: top.severity === 'critical' ? 'high' : 'normal',
+        }).catch(() => {})
+      }
+    }
     const due = briefingScheduler.dueSlot()
     if (due && heartbeat.mutedUntil() <= Date.now()) {
       const b = await collectLiveBriefing({
@@ -225,6 +263,7 @@ if (import.meta.main) {
       mailBridge,
       ecosystem,
       ciHeal,
+      supreme,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)

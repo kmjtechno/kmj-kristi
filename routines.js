@@ -11,6 +11,8 @@ export const ALLOWED_ROUTINE_ACTIONS = Object.freeze([
   'dream.consolidate',
   'growth.audit',
   'dev.ci_watch',
+  'ecosystem.scan',
+  'supreme.cycle',
 ])
 
 export class RoutineEngine {

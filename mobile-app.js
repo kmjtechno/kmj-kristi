@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
-import { planWithModelFabric } from './planner.js'
+import { getFreeLlmPoolStatus, planWithModelFabric } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 import { scanSkillSafety } from './dream-engine.js'
 import { executeApprovedAction } from './action-executor.js'
@@ -1509,7 +1509,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, projectsDir = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, projectsDir = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
 
@@ -1697,8 +1697,25 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
+            llmPool: getFreeLlmPoolStatus(),
+            supreme: supreme ? supreme.status() : null,
             ts: Date.now(),
           })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/supreme/cycle') {
+          if (!supreme) throw Error('SUPREME_ORCHESTRATOR_DISABLED')
+          const cycle = await supreme.runCycle({
+            ecosystem,
+            queue,
+            gate,
+            dream,
+            remote: currentRemote(),
+            hostVitals,
+            watchdog,
+            ciHeal: ciHealLoop,
+          })
+          sendJson(res, 200, { ok: true, cycle })
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/dev/fleet') {
