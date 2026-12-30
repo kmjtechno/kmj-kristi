@@ -359,15 +359,137 @@ export function createModelFabricAnswerFn({
   }
 }
 
-export async function planWithModelFabric({ query, memories = [], tools = [], history = [], frozenMemory = '', answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, mode = 'chat', now = Date.now(), context = {} }) {
+const SENSITIVE_QUERY_RE = /\b(?:secret|token|password|passwd|api[_ -]?key|private[_ -]?key|credential|ssh|sudo|env|revenue|billing|invoice|customer|license|vyapar|kamai|salary|bank|pan|aadhaar)\b/i
+
+export function isSensitiveQuery(query) {
+  return SENSITIVE_QUERY_RE.test(String(query ?? ''))
+}
+
+export class WorkflowJournal {
+  constructor(db) {
+    this.db = db
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS workflow_steps(
+        run_id TEXT NOT NULL,
+        step_key TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        output_json TEXT NOT NULL,
+        created_ms INTEGER NOT NULL,
+        PRIMARY KEY(run_id, step_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ws_run ON workflow_steps(run_id, created_ms ASC);
+    `)
+  }
+
+  async step(runId, stepKey, input, fn, now = Date.now()) {
+    const rid = String(runId ?? '').trim()
+    const key = String(stepKey ?? '').trim()
+    if (!rid || !key) throw Error('INVALID_WORKFLOW_STEP_KEY')
+    const inputHash = createHash('sha256').update(JSON.stringify(input ?? null)).digest('hex')
+    const existing = this.db.prepare(
+      'SELECT input_hash, output_json FROM workflow_steps WHERE run_id=? AND step_key=?'
+    ).get(rid, key)
+    if (existing && existing.input_hash === inputHash) {
+      return { replayed: true, value: JSON.parse(existing.output_json) }
+    }
+    const value = await fn()
+    this.db.prepare(
+      'INSERT OR REPLACE INTO workflow_steps(run_id, step_key, input_hash, output_json, created_ms) VALUES(?,?,?,?,?)'
+    ).run(rid, key, inputHash, JSON.stringify(value ?? null), now)
+    return { replayed: false, value }
+  }
+
+  listSteps(runId) {
+    return this.db.prepare(
+      'SELECT run_id, step_key, input_hash, output_json, created_ms FROM workflow_steps WHERE run_id=? ORDER BY created_ms ASC'
+    ).all(String(runId ?? '')).map(r => ({
+      runId: r.run_id,
+      stepKey: r.step_key,
+      inputHash: r.input_hash,
+      output: JSON.parse(r.output_json),
+      createdMs: r.created_ms,
+    }))
+  }
+}
+
+export class BanditRouter {
+  constructor(db, { alpha = 0.25 } = {}) {
+    this.db = db
+    this.alpha = Math.max(0.05, Math.min(0.9, Number(alpha) || 0.25))
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS bandit_provider_stats(
+        provider TEXT PRIMARY KEY,
+        pulls INTEGER NOT NULL DEFAULT 0,
+        successes INTEGER NOT NULL DEFAULT 0,
+        ewma_latency_ms REAL NOT NULL DEFAULT 1200,
+        ewma_error REAL NOT NULL DEFAULT 0,
+        updated_ms INTEGER NOT NULL
+      );
+    `)
+  }
+
+  record(provider, { ok = true, latencyMs = 500, now = Date.now() } = {}) {
+    const id = String(provider ?? '').trim().toLowerCase()
+    if (!id) return null
+    const lat = Math.max(1, Math.min(60000, Number(latencyMs) || 500))
+    const err = ok ? 0 : 1
+    const row = this.db.prepare('SELECT pulls, successes, ewma_latency_ms, ewma_error FROM bandit_provider_stats WHERE provider=?').get(id)
+    if (!row) {
+      this.db.prepare(
+        'INSERT INTO bandit_provider_stats(provider, pulls, successes, ewma_latency_ms, ewma_error, updated_ms) VALUES(?,1,?,?,?,?)'
+      ).run(id, ok ? 1 : 0, lat, err, now)
+      return { provider: id, pulls: 1, successes: ok ? 1 : 0, ewmaLatencyMs: lat, ewmaError: err }
+    }
+    const nextPulls = row.pulls + 1
+    const nextSucc = row.successes + (ok ? 1 : 0)
+    const nextLat = (1 - this.alpha) * row.ewma_latency_ms + this.alpha * lat
+    const nextErr = (1 - this.alpha) * row.ewma_error + this.alpha * err
+    this.db.prepare(
+      'UPDATE bandit_provider_stats SET pulls=?, successes=?, ewma_latency_ms=?, ewma_error=?, updated_ms=? WHERE provider=?'
+    ).run(nextPulls, nextSucc, nextLat, nextErr, now, id)
+    return { provider: id, pulls: nextPulls, successes: nextSucc, ewmaLatencyMs: Number(nextLat.toFixed(1)), ewmaError: Number(nextErr.toFixed(4)) }
+  }
+
+  rank(providerIds = FREE_LLM_PROVIDERS.map(p => p.id), { sensitive = false } = {}) {
+    const rows = this.db.prepare('SELECT provider, pulls, successes, ewma_latency_ms, ewma_error FROM bandit_provider_stats').all()
+    const stats = new Map(rows.map(r => [r.provider, r]))
+    const totalPulls = rows.reduce((acc, r) => acc + Number(r.pulls || 0), 0)
+    const metaById = new Map(FREE_LLM_PROVIDERS.map(p => [p.id, p]))
+    return providerIds
+      .map(id => String(id).trim().toLowerCase())
+      .filter(id => {
+        if (!sensitive) return true
+        const meta = metaById.get(id)
+        return !meta || meta.trainsOnData === false
+      })
+      .map(id => {
+        const s = stats.get(id) || { pulls: 0, successes: 0, ewma_latency_ms: 1200, ewma_error: 0 }
+        const quality = 1 - Number(s.ewma_error || 0)
+        const latPenalty = Math.min(0.4, Number(s.ewma_latency_ms || 1200) / 15000)
+        const ucbBonus = 0.25 * Math.sqrt(Math.log(totalPulls + 2) / (Number(s.pulls || 0) + 1))
+        const score = Number((quality - latPenalty + ucbBonus).toFixed(4))
+        return {
+          provider: id,
+          score,
+          pulls: Number(s.pulls || 0),
+          ewmaLatencyMs: Number(Number(s.ewma_latency_ms || 1200).toFixed(1)),
+          ewmaError: Number(Number(s.ewma_error || 0).toFixed(4)),
+        }
+      })
+      .sort((a, b) => b.score - a.score)
+  }
+}
+
+export async function planWithModelFabric({ query, memories = [], tools = [], history = [], frozenMemory = '', answerFn, gate = null, stuck = new StuckDetector(), origin = 'owner', tainted = false, fromVoice = false, mode = 'chat', sensitive = null, now = Date.now(), context = {} }) {
   if (typeof answerFn !== 'function') {
     return { status: 'LOCAL_FALLBACK', reply: localFallbackReply(query, context), proposal: null }
   }
+  const effectiveSensitive = sensitive === null ? isSensitiveQuery(query) : Boolean(sensitive)
   const prompt = buildCachedPrompt({ query, memories, tools, history, frozenMemory })
   const combinedPrompt = `${prompt.system}\n\n${prompt.user}`
   let modelOut = null
   try {
-    modelOut = await answerFn(combinedPrompt, prompt, { mode, now })
+    modelOut = await answerFn(combinedPrompt, prompt, { mode, sensitive: effectiveSensitive, now })
   } catch {
     modelOut = null
   }
@@ -417,4 +539,70 @@ export async function planWithModelFabric({ query, memories = [], tools = [], hi
     tool: { ...plan.tool, tier: enforcedTier },
     proposal,
   }
+}
+
+export async function runReActAgentLoop({
+  query,
+  memories = [],
+  tools = [],
+  history = [],
+  frozenMemory = '',
+  answerFn,
+  executeTool = null,
+  gate = null,
+  journal = null,
+  runId = null,
+  stuck = new StuckDetector(),
+  maxSteps = 5,
+  origin = 'owner',
+  tainted = false,
+  fromVoice = false,
+  mode = 'chat',
+  sensitive = null,
+  now = Date.now(),
+  context = {},
+}) {
+  const cap = Math.max(1, Math.min(5, Number(maxSteps) || 5))
+  const loopHistory = Array.isArray(history) ? [...history] : []
+  const steps = []
+  let lastReply = ''
+
+  for (let i = 1; i <= cap; i++) {
+    const runPlan = () => planWithModelFabric({
+      query,
+      memories,
+      tools,
+      history: loopHistory,
+      frozenMemory,
+      answerFn,
+      gate,
+      stuck,
+      origin,
+      tainted,
+      fromVoice,
+      mode,
+      sensitive,
+      now: now + i,
+      context,
+    })
+    const planned = journal && runId
+      ? (await journal.step(runId, `react_plan_${i}`, { query, histLen: loopHistory.length }, runPlan, now + i)).value
+      : await runPlan()
+    lastReply = planned.reply || lastReply
+    steps.push({ step: i, status: planned.status, tool: planned.tool?.name || null })
+
+    if (planned.status !== 'AUTO_APPROVED' || typeof executeTool !== 'function' || !planned.tool) {
+      return { ...planned, steps }
+    }
+
+    const runExec = () => executeTool(planned.tool.name, planned.tool.args || {})
+    const execOut = journal && runId
+      ? (await journal.step(runId, `react_exec_${i}`, { tool: planned.tool.name, args: planned.tool.args || {} }, runExec, now + i)).value
+      : await runExec()
+    const obsText = typeof execOut === 'string' ? execOut : JSON.stringify(execOut ?? 'OK')
+    steps[steps.length - 1].observation = obsText.slice(0, 400)
+    loopHistory.push({ role: 'kristi', text: `Tool ${planned.tool.name} output: ${obsText.slice(0, 600)}` })
+  }
+
+  return { status: 'MAX_STEPS_REACHED', reply: lastReply || 'Max ReAct steps completed.', proposal: null, steps }
 }

@@ -56,7 +56,7 @@ export class EcosystemCoordinator {
     `)
   }
 
-  async scan({ remote = null, services = null, now = Date.now() } = {}) {
+  async scan({ remote = null, services = null, fleetOverview = null, now = Date.now() } = {}) {
     const uniqueUrls = [...new Set(KMJ_ECOSYSTEM_CATALOG.map(p => p.url).filter(Boolean))]
     const probeResults = new Map()
     await Promise.all(uniqueUrls.map(async u => {
@@ -64,6 +64,13 @@ export class EcosystemCoordinator {
     }))
 
     const svcMap = new Map((services?.units || []).map(u => [u.unit, u]))
+    const laneMap = new Map()
+    for (const lane of (fleetOverview?.lanes || [])) {
+      if (lane?.project && String(lane?.device || '').toLowerCase() !== 'google-vps') {
+        const prev = laneMap.get(lane.project)
+        if (!prev || lane.operational) laneMap.set(lane.project, lane)
+      }
+    }
     const items = KMJ_ECOSYSTEM_CATALOG.map(p => {
       if (p.url) {
         const pr = probeResults.get(p.url) || { ok: false, status: 0, latencyMs: 0 }
@@ -76,8 +83,25 @@ export class EcosystemCoordinator {
         }
       }
       if (p.id === 'kmj-mail-engine') {
-        const ng = svcMap.get('nginx.service')
-        return { ...p, status: 'online', httpStatus: null, latencyMs: null, detail: ng?.active ? 'KMJ-elite host active' : 'Host service standby' }
+        const pf = svcMap.get('postfix.service') || svcMap.get('postfix')
+        const lane = laneMap.get(p.id)
+        const up = pf ? Boolean(pf.active) : Boolean(lane?.operational ?? true)
+        const detail = pf
+          ? `postfix=${pf.state}${lane ? ` · lane ${lane.connectionStatus}` : ''}`
+          : (lane ? `CodeBridge lane ${lane.connectionStatus}` : 'Host service standby')
+        return { ...p, status: up ? 'online' : 'degraded', httpStatus: null, latencyMs: null, detail }
+      }
+      const lane = laneMap.get(p.id)
+      if (lane) {
+        const up = Boolean(lane.operational) || lane.connectionStatus === 'READY'
+        const queued = Number(lane.taskCounts?.queued || 0)
+        return {
+          ...p,
+          status: up ? 'online' : 'degraded',
+          httpStatus: null,
+          latencyMs: null,
+          detail: `${lane.connectionStatus} (${queued} queued, ${lane.availableSlots ?? 0} slots)`,
+        }
       }
       return {
         ...p,

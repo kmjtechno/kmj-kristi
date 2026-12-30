@@ -15,9 +15,53 @@ export function modelFabric(createNativeModelFabricGeneration, config, consent) 
   }
 }
 
+// Tiered KMJ CodeBridge MCP allowlist (Kristi v5.0 Supreme Ecosystem OS).
+// Fail-closed: only explicitly allowlisted CodeBridge tools can ever be invoked via bridge().
+export const CODEBRIDGE_MCP_ALLOWLIST = Object.freeze({
+  A: Object.freeze([
+    'list_devices',
+    'fleet_overview',
+    'execution_capacity',
+    'get_job_status',
+    'mission_status',
+    'autopilot_status',
+    'project_progress',
+    'git_status',
+    'github_pull_requests',
+    'github_pull_request_ci',
+    'github_actions_failed_job_triage',
+    'supervisor_elite_server_diagnostics',
+    'supervisor_main_platform_production_status',
+    'supervisor_main_platform_backup_inventory',
+    'supervisor_main_platform_mail_health',
+    'supervisor_main_platform_maintenance_status',
+  ]),
+  B: Object.freeze([
+    'worktree_lane_prepare',
+    'run_quality_gate',
+    'browser_fast_probe',
+  ]),
+  C: Object.freeze([
+    'mission_compile',
+    'autopilot_enqueue',
+    'github_merge_pull_request',
+    'supervisor_restart',
+    'supervisor_main_platform_production_activate',
+  ]),
+})
+
+export function isAllowedCodeBridgeTool(name) {
+  const clean = String(name ?? '').trim()
+  if (!clean) return false
+  if ([...actions.values()].some(([tool]) => tool && tool === clean)) return true
+  return CODEBRIDGE_MCP_ALLOWLIST.A.includes(clean)
+    || CODEBRIDGE_MCP_ALLOWLIST.B.includes(clean)
+    || CODEBRIDGE_MCP_ALLOWLIST.C.includes(clean)
+}
+
 export function bridge(token, request=fetch) {
-  return async (name,args)=>{
-    if (!token || (name!=='mission_status' && ![...actions.values()].some(([tool])=>tool && tool===name))) throw Error('Denied')
+  return async (name,args={})=>{
+    if (!token || !isAllowedCodeBridgeTool(name)) throw Error('Denied')
     const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream',
       Authorization:'Bearer '+token}
     const signal=AbortSignal.timeout(30000)

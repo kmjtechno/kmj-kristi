@@ -56,7 +56,36 @@ export class SupremeOrchestrator {
         detail TEXT NOT NULL,
         created_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS supreme_demotions (
+        action TEXT PRIMARY KEY,
+        reason TEXT NOT NULL,
+        demoted_ms INTEGER NOT NULL
+      );
     `)
+  }
+
+  recordBlastRadiusIncident(action, reason, now = Date.now()) {
+    const act = String(action ?? '').trim()
+    if (!act) return null
+    const msg = String(reason ?? 'Blast-radius secondary incident detected').slice(0, 240)
+    this.db.prepare(
+      'INSERT OR REPLACE INTO supreme_demotions(action, reason, demoted_ms) VALUES (?, ?, ?)'
+    ).run(act, msg, now)
+    this._recordAction({ tier: 'C', action: act, target: 'autonomy_policy', outcome: 'demoted', detail: `Demoted from Tier-B to Tier-C: ${msg}`, now })
+    return { action: act, tier: 'C', reason: msg, demotedMs: now }
+  }
+
+  isActionDemoted(action) {
+    const row = this.db.prepare('SELECT action, reason, demoted_ms FROM supreme_demotions WHERE action=?').get(String(action ?? '').trim())
+    return Boolean(row)
+  }
+
+  clearActionDemotion(action) {
+    return this.db.prepare('DELETE FROM supreme_demotions WHERE action=?').run(String(action ?? '').trim()).changes === 1
+  }
+
+  listDemotions() {
+    return this.db.prepare('SELECT action, reason, demoted_ms FROM supreme_demotions ORDER BY demoted_ms DESC').all()
   }
 
   _countRecentAutoActions(action, windowMs, now) {
@@ -95,7 +124,7 @@ export class SupremeOrchestrator {
     }
 
     // 2. Tier-B Bounded Self-Heal #1: Auto-prune expired pending approvals (never approves Tier C/D!)
-    if (gate?.db) {
+    if (gate?.db && !this.isActionDemoted('approval.prune_expired')) {
       const pruned = gate.db.prepare(
         "UPDATE pending_approvals SET status='expired', decided_ms=? WHERE status='pending' AND expires_ms <= ?"
       ).run(now, now).changes
@@ -112,7 +141,16 @@ export class SupremeOrchestrator {
       const recentRetries = this._countRecentAutoActions('queue.auto_retry_blocked', 3600000, now)
       const budget = Math.max(0, this.maxAutoRetriesPerHour - recentRetries)
       const stuck = queue.list().filter(j => j.state === 'blocked' || j.state === 'failed')
-      if (stuck.length > 0 && budget > 0) {
+      if (stuck.length > 0 && this.isActionDemoted('queue.auto_retry_blocked')) {
+        escalations.push({
+          key: hashKey(['queue_demoted', stuck.length]),
+          severity: 'high',
+          tier: 'C',
+          title: 'Mission Auto-Retry Demoted to Tier-C',
+          detail: `${stuck.length} blocked mission(s) require owner review because queue.auto_retry_blocked was demoted after a blast-radius incident.`,
+          recommendedAction: 'Review blocked mission logs and clear demotion after verification.',
+        })
+      } else if (stuck.length > 0 && budget > 0) {
         let resumed = 0
         for (const job of stuck.slice(0, budget)) {
           const ok = queue.resume(job.id)

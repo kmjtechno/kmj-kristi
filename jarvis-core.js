@@ -11,7 +11,11 @@ import { normalizeSpokenText } from './voice-engine.js'
 export const ALLOWED_SYSTEMD_UNITS = Object.freeze([
   'nginx',
   'postgresql',
+  'postfix.service',
+  'php8.4-fpm.service',
   'kmj-kristi-jarvis.service',
+  'kmj-codebridge-kmj-kristi.service',
+  'kmj-main-platform-scheduler.timer',
 ])
 
 export function readDetailedHostVitals(tgActive = false) {
@@ -280,8 +284,30 @@ export async function collectLiveBriefing({
   }
 }
 
-export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, growth = null, alerts = [] }) {
+export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, growth = null, alerts = [], platformUrl = process.env.KMJ_PLATFORM_URL || 'https://kmjtechno.com', platformToken = process.env.KRISTI_PLATFORM_TOKEN || '', fetchImpl = fetch }) {
   const name = String(toolName || '').toLowerCase()
+  if (name === 'platform.business') {
+    if (!platformToken) {
+      return 'Main Platform ADR-009 business bridge standby par hai (KRISTI_PLATFORM_TOKEN configure nahi hai).'
+    }
+    try {
+      const base = String(platformUrl).replace(/\/+$/, '')
+      const res = await fetchImpl(`${base}/api/v1/owner/kristi/bootstrap`, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${platformToken}` },
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!res.ok) return `Main Platform ADR-009 probe HTTP ${res.status}.`
+      const data = await res.json().catch(() => ({}))
+      const orders = data?.orders_today ?? data?.orders ?? 0
+      const revenue = data?.revenue_today ?? data?.revenue ?? 0
+      const licenses = data?.active_licenses ?? data?.licenses ?? 0
+      const users = data?.total_users ?? data?.users ?? 0
+      return `KMJ Main Platform Business — Orders: ${orders} | Revenue: ${revenue} | Active Licenses: ${licenses} | Users: ${users}`
+    } catch (e) {
+      return `Main Platform ADR-009 bridge unreachable: ${e?.message || 'network_error'}`
+    }
+  }
   if (name === 'growth.audit') {
     if (!growth) return 'Growth SEO/GEO engine abhi attached nahi hai.'
     const r = await growth.runAudit({ url: args.url || 'https://kmjtechno.com' })

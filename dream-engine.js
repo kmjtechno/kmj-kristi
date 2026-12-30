@@ -64,6 +64,18 @@ export class DreamEngine {
         summary TEXT NOT NULL,
         ts_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS otel_genai_spans(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        operation_name TEXT NOT NULL,
+        provider_name TEXT NOT NULL,
+        request_model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'ok',
+        ts_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_otel_genai_ts ON otel_genai_spans(ts_ms DESC);
     `)
     const now = Date.now()
     for (const b of DEFAULT_BLOCKS) {
@@ -206,5 +218,39 @@ export class DreamEngine {
     ).run(recentEvents.length, updatesApplied, summary, now)
     this.recordEvent('dream_completed', { eventsProcessed: recentEvents.length, updatesApplied, summary }, 'dream', now)
     return { ok: true, eventsProcessed: recentEvents.length, updatesApplied, summary, ts_ms: now }
+  }
+
+  // OpenTelemetry GenAI Semantic Conventions span logger (zero external dependencies)
+  recordGenAiSpan({ operation = 'chat', provider = 'modelfabric', model = 'modelfabric-auto', inputTokens = 0, outputTokens = 0, latencyMs = 0, status = 'ok', now = Date.now() } = {}) {
+    const info = this.db.prepare(
+      'INSERT INTO otel_genai_spans(operation_name, provider_name, request_model, input_tokens, output_tokens, latency_ms, status, ts_ms) VALUES(?,?,?,?,?,?,?,?)'
+    ).run(
+      String(operation).slice(0, 48),
+      String(provider).slice(0, 48),
+      String(model).slice(0, 96),
+      Math.max(0, Number(inputTokens) || 0),
+      Math.max(0, Number(outputTokens) || 0),
+      Math.max(0, Number(latencyMs) || 0),
+      String(status).slice(0, 24),
+      now
+    )
+    return Number(info.lastInsertRowid)
+  }
+
+  listGenAiSpans(limit = 30) {
+    const cap = Math.max(1, Math.min(100, Number(limit) || 30))
+    return this.db.prepare(
+      'SELECT id, operation_name, provider_name, request_model, input_tokens, output_tokens, latency_ms, status, ts_ms FROM otel_genai_spans ORDER BY id DESC LIMIT ?'
+    ).all(cap).map(r => ({
+      id: r.id,
+      'gen_ai.operation.name': r.operation_name,
+      'gen_ai.provider.name': r.provider_name,
+      'gen_ai.request.model': r.request_model,
+      'gen_ai.usage.input_tokens': r.input_tokens,
+      'gen_ai.usage.output_tokens': r.output_tokens,
+      latencyMs: r.latency_ms,
+      status: r.status,
+      ts_ms: r.ts_ms,
+    }))
   }
 }

@@ -14,8 +14,12 @@ export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'memory.prune_stale',
   'growth.audit',
   'mail.send_kristi',
+  'mail.send_reply',
   'dev.plan_mission',
+  'dev.orchestrate',
   'dev.ci_repair_check',
+  'code.worktree_fix',
+  'pr.merge',
   'factory.scaffold_preview',
   'factory.create_project',
 ])
@@ -38,22 +42,95 @@ export async function executeApprovedAction(approved, {
   mailBridge = null,
   growth = null,
   ciHealer = null,
+  mcpBridge = null,
   projectsDir = null,
   now = Date.now(),
 } = {}) {
   const action = String(approved?.action ?? '').trim()
   const target = String(approved?.target ?? 'ecosystem').trim()
 
-  if (action === 'dev.plan_mission') {
+  if (action === 'dev.plan_mission' || action === 'dev.orchestrate') {
     const repo = findFleetRepo(target)
     if (!repo) return { executed: false, status: 'UNKNOWN_FLEET_REPO', detail: `Repo "${target}" is not registered in KMJ_REPO_FLEET.` }
-    dream?.recordEvent('dev_mission_planned', { repo: repo.repo, device: repo.device, host: repo.host }, 'executor')
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    let bridgeResult = null
+    if (typeof mcpBridge === 'function' && payload.missionKey) {
+      bridgeResult = await mcpBridge('mission_compile', {
+        device: repo.device,
+        project: repo.project || repo.id,
+        key: payload.missionKey,
+        objective: payload.objective || `Kristi v5 mission for ${repo.repo}`,
+        acceptanceCriteria: Array.isArray(payload.acceptanceCriteria) ? payload.acceptanceCriteria : ['Quality gates pass'],
+        definitionOfDone: payload.definitionOfDone || 'All tasks and gates green.',
+        requirements: payload.requirements || { security: [], reliability: [], performance: [], documentation: [] },
+        tasks: Array.isArray(payload.tasks) ? payload.tasks : [{ key: 't1', objective: payload.objective || 'Execute mission' }],
+      })
+    }
+    dream?.recordEvent('dev_mission_planned', { repo: repo.repo, device: repo.device, host: repo.host, dispatched: Boolean(bridgeResult) }, 'executor')
     return {
       executed: true,
       status: 'EXECUTED',
-      detail: `Mission route prepared for ${repo.repo} on ${repo.device} (${repo.host}, stack: ${repo.stack}).`,
-      result: repo,
+      detail: bridgeResult
+        ? `Mission compiled via CodeBridge for ${repo.repo} on ${repo.device}.`
+        : `Mission route prepared for ${repo.repo} on ${repo.device} (${repo.host}, stack: ${repo.stack}).`,
+      result: bridgeResult ? { repo, bridgeResult } : repo,
     }
+  }
+
+  if (action === 'code.worktree_fix') {
+    const repo = findFleetRepo(target)
+    if (!repo) return { executed: false, status: 'UNKNOWN_FLEET_REPO', detail: `Repo "${target}" is not registered in KMJ_REPO_FLEET.` }
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    if (typeof mcpBridge === 'function' && payload.laneId && payload.expectedHead) {
+      const wt = await mcpBridge('worktree_lane_prepare', {
+        device: repo.device,
+        project: repo.project || repo.id,
+        laneId: payload.laneId,
+        expectedHead: payload.expectedHead,
+        approveLocalGitCheckout: true,
+      })
+      dream?.recordEvent('code_worktree_prepared', { repo: repo.repo, laneId: payload.laneId }, 'executor')
+      return { executed: true, status: 'EXECUTED', detail: `Isolated worktree lane ${payload.laneId} prepared for ${repo.repo}.`, result: wt }
+    }
+    return { executed: true, status: 'EXECUTED', detail: `Worktree fix plan queued for ${repo.repo} (attach CodeBridge + laneId/expectedHead for live checkout).`, result: repo }
+  }
+
+  if (action === 'pr.merge') {
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    if (typeof mcpBridge === 'function' && payload.repository && payload.number && payload.expectedHeadSha) {
+      const merged = await mcpBridge('github_merge_pull_request', {
+        repository: payload.repository,
+        number: Number(payload.number),
+        expectedHeadSha: payload.expectedHeadSha,
+        method: payload.method || 'squash',
+      })
+      dream?.recordEvent('pr_merged', { repository: payload.repository, number: payload.number }, 'executor')
+      return { executed: true, status: 'EXECUTED', detail: `PR #${payload.number} merged in ${payload.repository} via CodeBridge.`, result: merged }
+    }
+    return { executed: false, status: 'PR_MERGE_ARGS_OR_BRIDGE_MISSING', detail: 'pr.merge requires CodeBridge plus repository, number, and expectedHeadSha.' }
+  }
+
+  if (action === 'mail.send_reply') {
+    if (!mailBridge) return { executed: false, status: 'MAIL_UNAVAILABLE', detail: 'Kristi MailBridge is not attached.' }
+    let payload = approved?.payload ?? null
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = null }
+    }
+    const mailId = payload?.mailId || (approved?.id && typeof mailBridge.getByApprovalId === 'function' ? mailBridge.getByApprovalId(approved.id)?.id : null)
+    if (!mailId) return { executed: false, status: 'MAIL_ID_MISSING', detail: 'Approval payload missing mailId.' }
+    const res = await mailBridge.sendApproved(mailId, { now })
+    return res.ok
+      ? { executed: true, status: 'EXECUTED', detail: `Reply sent from ${res.from} to ${res.to} (${res.messageId}).`, result: res }
+      : { executed: false, status: res.status || 'SEND_FAILED', detail: `Reply dispatch failed: ${res.error || 'unknown error'}`, result: res }
   }
 
   if (action === 'dev.ci_repair_check') {

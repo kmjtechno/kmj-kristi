@@ -94,7 +94,7 @@ if (import.meta.main) {
     geminiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
     nvidiaKey: process.env.NVIDIA_API_KEY || '',
     ollamaUrl: process.env.OLLAMA_URL || process.env.KRISTI_LOCAL_AI_ENDPOINT || '',
-    cooldownStore: memory,
+    cooldownStore: queue,
   })
   const aiReady = Boolean(answerFn)
   const tgActive = Boolean(cfg.tgToken && cfg.tgOwnerId)
@@ -119,6 +119,40 @@ if (import.meta.main) {
   const ciHeal = new CiSelfHealLoop(queue.db)
   const supreme = new SupremeOrchestrator(queue.db)
   let lastSupremeRunMs = 0
+
+  const fetchFleetOverview = async () => {
+    if (!mcpRead) return null
+    try {
+      const raw = await mcpRead('fleet_overview', { maxProjects: 12 })
+      return raw && typeof raw === 'object' ? raw : null
+    } catch {
+      return null
+    }
+  }
+
+  const probeModelFabricHealth = async () => {
+    if (!cfg.aiKey) return null
+    try {
+      const res = await fetch('https://kmjtechno.com/api/modelfabric/v1/models', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${cfg.aiKey}` },
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!res.ok) return { ok: false, status: res.status, readyModels: 0, authAlerts: res.status === 401 || res.status === 403 ? 1 : 0, expiringTokens: 0 }
+      const body = await res.json().catch(() => ({}))
+      const models = Array.isArray(body?.data) ? body.data : []
+      return {
+        ok: true,
+        status: res.status,
+        readyModels: models.length,
+        authAlerts: Number(body?.modelfabric?.auth_alerts || 0),
+        expiringTokens: Number(body?.modelfabric?.expiring_tokens || 0),
+      }
+    } catch {
+      return { ok: false, status: 0, readyModels: 0, authAlerts: 0, expiringTokens: 0 }
+    }
+  }
 
   const runWatchdog = async () => {
     const res = await watchdog.tick().catch(() => null)
@@ -161,11 +195,13 @@ if (import.meta.main) {
           return `CI Watch: ${rows.length} tracked, ${escalated} need owner review`
         }
         if (action === 'ecosystem.scan') {
-          const snap = await ecosystem.scan({ remote: currentRemote(), services: watchdog.lastServices })
+          const fleetOverview = await fetchFleetOverview()
+          const snap = await ecosystem.scan({ remote: currentRemote(), fleetOverview, services: watchdog.lastServices })
           return `Ecosystem: ${snap.healthyCount}/${snap.totalCount} healthy`
         }
         if (action === 'supreme.cycle') {
-          const c = await supreme.runCycle({ ecosystem, queue, gate, dream, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), watchdog, ciHeal })
+          const fleetOverview = await fetchFleetOverview()
+          const c = await supreme.runCycle({ ecosystem, queue, gate, dream, remote: currentRemote(), fleetOverview, modelFabricStatus: probeModelFabricHealth, hostVitals: () => readHostVitals(tgActive), watchdog, ciHeal })
           return `Supreme: ${c.healthScore}/100 (${c.autoHealed.length} healed, ${c.escalations.length} owner decisions)`
         }
         return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), growth, alerts: watchdog.activeAlerts })) || 'OK'
@@ -178,12 +214,15 @@ if (import.meta.main) {
     // Supreme Orchestrator 5-minute autonomous observe + Tier-B self-heal + exception-only owner escalation
     if ((Date.now() - lastSupremeRunMs) >= 5 * 60000) {
       lastSupremeRunMs = Date.now()
+      const fleetOverview = await fetchFleetOverview()
       const cycle = await supreme.runCycle({
         ecosystem,
         queue,
         gate,
         dream,
         remote: currentRemote(),
+        fleetOverview,
+        modelFabricStatus: probeModelFabricHealth,
         hostVitals: () => readHostVitals(tgActive),
         watchdog,
         ciHeal,

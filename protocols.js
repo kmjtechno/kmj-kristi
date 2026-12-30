@@ -20,6 +20,18 @@ export function validateMcpOrigin(originHeader, allowedOrigins = DEFAULT_ALLOWED
   return ok ? { allowed: true, reason: 'ORIGIN_ALLOWLISTED' } : { allowed: false, status: 403, reason: 'ORIGIN_FORBIDDEN' }
 }
 
+export function validateMcpHeaders(headers = {}, rpcMethod = '', toolName = '') {
+  const hMethod = String(headers['mcp-method'] ?? headers['Mcp-Method'] ?? '').trim()
+  const hName = String(headers['mcp-name'] ?? headers['Mcp-Name'] ?? '').trim()
+  if (hMethod && rpcMethod && hMethod !== rpcMethod) {
+    return { valid: false, status: 400, reason: 'MCP_METHOD_HEADER_MISMATCH' }
+  }
+  if (hName && toolName && hName !== toolName) {
+    return { valid: false, status: 400, reason: 'MCP_NAME_HEADER_MISMATCH' }
+  }
+  return { valid: true, reason: 'OK' }
+}
+
 export function signAgentCard(card, secret) {
   if (!secret || String(secret).length < 16) throw Error('CARD_SIGNING_SECRET_REQUIRED')
   const { signatures: _ignored, ...unsigned } = card
@@ -103,11 +115,27 @@ export class ProtocolBridge {
     if (method === 'tools/list') {
       // Deterministic alphabetical order maximizes LLM prompt-cache hits (MCP 2026-07-28 guidance)
       const tools = registry
-        ? registry.db.prepare('SELECT name, tier, description FROM jarvis_tools ORDER BY name ASC').all().map(t => ({
-            name: t.name,
-            description: `[Tier ${t.tier}] ${t.description}`,
-            inputSchema: { type: 'object', properties: {} },
-          }))
+        ? registry.db.prepare('SELECT name, tier, description, schema_json FROM jarvis_tools ORDER BY name ASC').all().map(t => {
+            let parsedSchema = null
+            try { parsedSchema = JSON.parse(t.schema_json || '{}') } catch { parsedSchema = {} }
+            const props = parsedSchema && typeof parsedSchema.properties === 'object' ? parsedSchema.properties : {}
+            const inputSchema = {
+              $schema: 'https://json-schema.org/draft/2020-12/schema',
+              type: 'object',
+              properties: props,
+              additionalProperties: Object.keys(props).length === 0 ? false : Boolean(parsedSchema?.additionalProperties),
+              ...(Array.isArray(parsedSchema?.required) && parsedSchema.required.length ? { required: parsedSchema.required } : {}),
+            }
+            return {
+              name: t.name,
+              description: `[Tier ${t.tier}] ${t.description}`,
+              inputSchema,
+              annotations: {
+                readOnlyHint: t.tier === 'A',
+                destructiveHint: t.tier === 'C' || t.tier === 'D',
+              },
+            }
+          })
         : []
       return { jsonrpc: '2.0', id, result: { tools } }
     }

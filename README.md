@@ -1,8 +1,14 @@
 # Kristi AI · KMJ TECHNO
 
-Private single-owner autonomous AI Chief of Staff & installable Mobile App (PWA), **v3.0**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget**, and official **locked KMJ TECHNO branding**.
+Private single-owner autonomous AI Chief of Staff, Supreme Ecosystem OS & installable Mobile App (PWA), **v5.0**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5 + Vector RRF, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget**, and official **locked KMJ TECHNO branding**.
 
-## v3.0 Autonomous Chief of Staff Capabilities
+## v5.0 Supreme Ecosystem OS Upgrades
+
+- **Full CodeBridge Ecosystem Nervous System (`adapters.js`, `telegram-daemon.js`, `ecosystem.js`)**: Tiered fail-closed CodeBridge MCP allowlist, persistent SQLite provider 429 cooldowns (`queue`), live 5-minute `fleetOverview` + ModelFabric health telemetry, and real `postfix`, `php8.4-fpm`, CodeBridge, and scheduler service probes.
+- **Durable ReAct Agent Loop, EWMA BanditRouter & Hybrid RRF Memory (`planner.js`, `memory.js`)**: Restate-style SQLite `WorkflowJournal` crash-replay steps, bounded 5-step `runReActAgentLoop` with sensitive-data privacy routing, `BanditRouter` EWMA latency/error + UCB provider scoring, and Hybrid FTS5 BM25 + Cosine Vector Reciprocal Rank Fusion (`hybridRecall`).
+- **Unified Control Plane, Live Actuators & Blast-Radius Safety (`action-executor.js`, `protocols.js`, `supreme-orchestrator.js`, `dream-engine.js`)**: Live ADR-009 `platform.business` bridge, CodeBridge actuators (`dev.orchestrate`, `code.worktree_fix`, `pr.merge`), MCP 2026-07-28 JSON Schema 2020-12 `inputSchema` + header checks, automatic Tier-B → Tier-C blast-radius demotion, and OpenTelemetry GenAI span telemetry (`otel_genai_spans`).
+
+## Core Autonomous Chief of Staff Capabilities
 
 - **Autonomous Marketing, SEO & GEO Engine (`growth-engine.js`)**: Automatically audits `https://kmjtechno.com` for SEO (0–100: `<title>`, meta description, canonical, H1, OpenGraph, `robots.txt`, `sitemap.xml`, latency) and GEO / AI-Search readiness (0–100: `/llms.txt`, `/.well-known/agent-card.json`, JSON-LD entity schemas, scannable heading structure), persists history in SQLite, generates marketing campaigns, and runs on daily schedule + 0-token Hinglish commands (`"seo check"`, `"marketing draft ..."`).
 - **Dedicated Kristi AI Email Desk (`mail-bridge.js`, `kristi@kmjtechno.com`)**: SQLite outbox (`kristi_mail_outbox`), strict header-injection & `scanSkillSafety` guards, **1-tap Tier-C HMAC owner approval** before any external send, and zero-dep `/usr/sbin/sendmail` Postfix dispatch.

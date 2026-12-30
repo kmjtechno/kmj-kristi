@@ -72,6 +72,12 @@ export class JarvisMemory {
         expires_ms INTEGER NOT NULL,
         status TEXT NOT NULL DEFAULT 'armed' CHECK(status IN ('armed','done','cancelled','expired'))
       );
+      CREATE TABLE IF NOT EXISTS jarvis_memory_vectors(
+        memory_id INTEGER PRIMARY KEY REFERENCES jarvis_memories(id) ON DELETE CASCADE,
+        dims INTEGER NOT NULL,
+        vector_json TEXT NOT NULL,
+        updated_ms INTEGER NOT NULL
+      );
     `)
   }
 
@@ -204,5 +210,76 @@ export class JarvisMemory {
       }
     }
     return null
+  }
+
+  saveEmbedding(memoryId, vector, now = Date.now()) {
+    const id = Number(memoryId)
+    if (!Number.isInteger(id) || id <= 0) throw Error('INVALID_MEMORY_ID')
+    if (!Array.isArray(vector) || vector.length < 2 || vector.length > 2048) throw Error('INVALID_EMBEDDING_VECTOR')
+    const clean = vector.map(v => Number(v))
+    if (clean.some(v => !Number.isFinite(v))) throw Error('NON_FINITE_EMBEDDING')
+    this.db.prepare(
+      'INSERT OR REPLACE INTO jarvis_memory_vectors(memory_id, dims, vector_json, updated_ms) VALUES(?,?,?,?)'
+    ).run(id, clean.length, JSON.stringify(clean), now)
+    return { memoryId: id, dims: clean.length }
+  }
+
+  hybridRecall(query, { queryVector = null, limit = 5, trustedOnly = true, kind = null, rrfK = 60, now = Date.now() } = {}) {
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5))
+    const k = Math.max(1, Number(rrfK) || 60)
+    const lexical = this.recall(query, { limit: Math.min(10, cap * 2), trustedOnly, kind, now })
+    const byId = new Map()
+    lexical.forEach((row, idx) => {
+      byId.set(row.id, { ...row, lexicalRank: idx + 1, vectorRank: null, vectorSim: null })
+    })
+
+    if (Array.isArray(queryVector) && queryVector.length >= 2) {
+      const qv = queryVector.map(Number)
+      const qNorm = Math.sqrt(qv.reduce((s, x) => s + x * x, 0))
+      if (qNorm > 0) {
+        const vecRows = this.db.prepare(`
+          SELECT m.id, m.kind, m.title, m.body, m.origin, m.importance, m.accessed_ms, v.vector_json
+          FROM jarvis_memory_vectors v
+          JOIN jarvis_memories m ON m.id = v.memory_id
+          WHERE m.superseded_by IS NULL
+            AND (? = 0 OR m.origin != 'untrusted')
+            AND (? IS NULL OR m.kind = ?)
+        `).all(trustedOnly ? 1 : 0, kind, kind)
+        const rankedVec = []
+        for (const r of vecRows) {
+          let vec = null
+          try { vec = JSON.parse(r.vector_json) } catch { continue }
+          if (!Array.isArray(vec) || vec.length !== qv.length) continue
+          let dot = 0
+          let vNormSq = 0
+          for (let i = 0; i < qv.length; i++) {
+            dot += qv[i] * vec[i]
+            vNormSq += vec[i] * vec[i]
+          }
+          const sim = vNormSq > 0 ? dot / (qNorm * Math.sqrt(vNormSq)) : 0
+          if (sim > 0) rankedVec.push({ row: r, sim })
+        }
+        rankedVec.sort((a, b) => b.sim - a.sim)
+        rankedVec.slice(0, cap * 2).forEach((item, idx) => {
+          const prev = byId.get(item.row.id)
+          if (prev) {
+            prev.vectorRank = idx + 1
+            prev.vectorSim = Number(item.sim.toFixed(4))
+          } else {
+            const { vector_json: _v, ...rest } = item.row
+            byId.set(item.row.id, { ...rest, score: Number(item.sim.toFixed(4)), lexicalRank: null, vectorRank: idx + 1, vectorSim: Number(item.sim.toFixed(4)) })
+          }
+        })
+      }
+    }
+
+    return [...byId.values()]
+      .map(item => {
+        const lexTerm = item.lexicalRank ? 1 / (k + item.lexicalRank) : 0
+        const vecTerm = item.vectorRank ? 1 / (k + item.vectorRank) : 0
+        return { ...item, rrfScore: Number((lexTerm + vecTerm).toFixed(6)) }
+      })
+      .sort((a, b) => b.rrfScore - a.rrfScore)
+      .slice(0, cap)
   }
 }
