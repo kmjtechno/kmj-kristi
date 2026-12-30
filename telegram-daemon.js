@@ -303,6 +303,7 @@ if (import.meta.main) {
       ecosystem,
       ciHeal,
       supreme,
+      mcpBridge: mcpRead,
     })
     server.listen(cfg.appPort, cfg.appHost, () => {
       console.log(`KRISTI_MOBILE_PWA=http://${cfg.appHost}:${cfg.appPort} AI_READY=${aiReady} VERSION=${APP_VERSION}`)

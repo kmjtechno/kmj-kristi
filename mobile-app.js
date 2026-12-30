@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
-import { getFreeLlmPoolStatus, planWithModelFabric } from './planner.js'
+import { getFreeLlmPoolStatus, planWithModelFabric, WorkflowJournal, runReActAgentLoop } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 import { scanSkillSafety } from './dream-engine.js'
 import { executeApprovedAction } from './action-executor.js'
@@ -14,7 +14,7 @@ import { buildLlmsTxtProposal } from './growth-engine.js'
 import { DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { KMJ_REPO_FLEET, CiSelfHealLoop, createIntentCapsule, findFleetRepo } from './dev-orchestrator.js'
 import { PROJECT_BLUEPRINTS, proposeNewProject } from './project-factory.js'
-import { validateMcpOrigin } from './protocols.js'
+import { validateMcpOrigin, validateMcpHeaders } from './protocols.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -1509,9 +1509,10 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, projectsDir = null }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
+  const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
 
   const sendJson = (res, status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -1595,6 +1596,10 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             sendJson(res, 403, { error: 'FORBIDDEN_ORIGIN' }); return
           }
           const body = await readJson(req, 32768)
+          const hdr = validateMcpHeaders(req.headers, body?.method, body?.params?.name)
+          if (!hdr.valid) {
+            sendJson(res, hdr.status || 400, { error: hdr.reason }); return
+          }
           const out = await protocols.handleMcpRpc(body, {
             registry,
             gate,
@@ -1983,21 +1988,52 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             sendJson(res, 200, { mode: 'deterministic', route: routed.route, reply: routed.text })
             return
           }
-          const planned = await planWithModelFabric({
-            query: routed.query,
-            memories: routed.memories,
-            tools: routed.tools,
-            frozenMemory: dream ? dream.frozenPromptSection() : '',
-            history: Array.isArray(body.history) ? body.history.slice(-4) : [],
-            answerFn,
-            gate,
-            context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+          const t0 = Date.now()
+          const planned = body.multiStep
+            ? await runReActAgentLoop({
+                query: routed.query,
+                memories: routed.memories,
+                tools: routed.tools,
+                frozenMemory: dream ? dream.frozenPromptSection() : '',
+                history: Array.isArray(body.history) ? body.history.slice(-4) : [],
+                answerFn,
+                executeTool: (name, args) => executeTierATool(name, args, kristiDeps),
+                gate,
+                journal: workflowJournal,
+                runId: body.runId ? String(body.runId).slice(0, 64) : null,
+                context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+              })
+            : await planWithModelFabric({
+                query: routed.query,
+                memories: routed.memories,
+                tools: routed.tools,
+                frozenMemory: dream ? dream.frozenPromptSection() : '',
+                history: Array.isArray(body.history) ? body.history.slice(-4) : [],
+                answerFn,
+                gate,
+                context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+              })
+          dream?.recordGenAiSpan?.({
+            operation: body.multiStep ? 'react_loop' : 'chat',
+            provider: 'modelfabric',
+            model: 'modelfabric-auto',
+            inputTokens: Math.ceil(String(routed.query || '').length / 4),
+            outputTokens: Math.ceil(String(planned?.reply || '').length / 4),
+            latencyMs: Date.now() - t0,
+            status: planned?.status === 'LOCAL_FALLBACK' ? 'fallback' : 'ok',
           })
-          if (planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
+          if (!body.multiStep && planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
             const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
             if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
           }
           sendJson(res, 200, { mode: 'planner', ...planned })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/otel') {
+          sendJson(res, 200, {
+            spans: dream?.listGenAiSpans ? dream.listGenAiSpans(25) : [],
+            demotions: supreme?.listDemotions ? supreme.listDemotions() : [],
+          })
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/mission/add') {
@@ -2050,6 +2086,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             mailBridge,
             growth,
             ciHealer: ciHealLoop,
+            mcpBridge,
             projectsDir,
           })
           dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target, executed: execution.executed }, 'owner')

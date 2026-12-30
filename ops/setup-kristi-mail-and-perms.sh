@@ -17,9 +17,8 @@ SUDOERS_FILE="/etc/sudoers.d/kmj-kristi"
 echo "[1/3] Configuring strictly allowlisted zero-wildcard sudoers for ${KRISTI_USER}..."
 TMP_SUDO="$(mktemp)"
 cat > "${TMP_SUDO}" <<EOF
-# Managed by Kristi AI v3.0 — strictly allowlisted, zero wildcards
-Defaults:${KRISTI_USER} !requiretty
-${KRISTI_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart kmj-kristi-jarvis.service, /usr/bin/systemctl is-active kmj-kristi-jarvis.service, /usr/bin/systemctl is-active nginx, /usr/bin/systemctl is-active postgresql
+# Managed by Kristi AI v5.0 — strictly allowlisted, zero wildcards
+${KRISTI_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart kmj-kristi-jarvis.service, /usr/bin/systemctl is-active kmj-kristi-jarvis.service, /usr/bin/systemctl is-active nginx, /usr/bin/systemctl is-active postgresql, /usr/bin/systemctl is-active postfix, /usr/bin/systemctl is-active php8.4-fpm, /usr/bin/systemctl is-active kmj-codebridge-kmj-kristi.service
 EOF
 chmod 0440 "${TMP_SUDO}"
 if visudo -cf "${TMP_SUDO}" >/dev/null; then
