@@ -93,6 +93,12 @@ if (import.meta.main) {
     openRouterKey: process.env.OPENROUTER_API_KEY || '',
     geminiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
     nvidiaKey: process.env.NVIDIA_API_KEY || '',
+    cerebrasKey: process.env.CEREBRAS_API_KEY || '',
+    sambanovaKey: process.env.SAMBANOVA_API_KEY || '',
+    mistralKey: process.env.MISTRAL_API_KEY || '',
+    cohereKey: process.env.COHERE_API_KEY || '',
+    githubModelsToken: process.env.GITHUB_MODELS_TOKEN || '',
+    huggingfaceToken: process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '',
     ollamaUrl: process.env.OLLAMA_URL || process.env.KRISTI_LOCAL_AI_ENDPOINT || '',
     cooldownStore: queue,
   })

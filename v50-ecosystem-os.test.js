@@ -158,3 +158,39 @@ test('v5.0 protocols, supreme blast-radius demotion, and OTel GenAI spans', asyn
   assert.equal(spans[0]['gen_ai.provider.name'], 'groq')
   assert.equal(spans[0]['gen_ai.usage.output_tokens'], 45)
 })
+
+test('v5.1 polish: auto local embeddings, 13-tier ModelFabric v2 pool, and failover', async () => {
+  const { computeLocalEmbedding } = await import('./memory.js')
+  const { MODELFABRIC_V2_13_TIER_POOL, getExtendedFreeLlmPoolStatus, createModelFabricAnswerFn } = await import('./planner.js')
+
+  const vec = computeLocalEmbedding('KMJ-elite Postfix mail delivery healthy')
+  assert.equal(vec.length, 64)
+  assert.ok(vec.some(v => v !== 0))
+
+  const db = new DatabaseSync(':memory:')
+  const mem = new JarvisMemory(db)
+  mem.save({ kind: 'semantic', title: 'Postfix Mail Health', body: 'KMJ-elite Postfix SMTP relay active for kristi@kmjtechno.com', importance: 0.85 })
+  const autoHits = mem.hybridRecall('Postfix SMTP relay', { limit: 3 })
+  assert.ok(autoHits.length >= 1)
+  assert.ok(autoHits[0].vectorRank !== null)
+
+  assert.equal(MODELFABRIC_V2_13_TIER_POOL.length, 13)
+  assert.ok(MODELFABRIC_V2_13_TIER_POOL.every(p => p.cardRequired === false))
+  const pool13 = getExtendedFreeLlmPoolStatus({ CEREBRAS_API_KEY: 'c-1', SAMBANOVA_API_KEY: 's-1' })
+  assert.equal(pool13.length, 13)
+  assert.deepEqual(pool13.filter(p => p.configured).map(p => p.id), ['cerebras', 'sambanova'])
+
+  const called = []
+  const answer = createModelFabricAnswerFn({
+    cerebrasKey: 'c-key',
+    sambanovaKey: 's-key',
+    fetchImpl: async (url) => {
+      called.push(url)
+      if (url.includes('api.cerebras.ai')) return { ok: false, status: 429, headers: new Headers({ 'retry-after': '10' }), async json() { return {} } }
+      return { ok: true, status: 200, headers: new Headers(), async json() { return { choices: [{ message: { content: 'sambanova-ok' } }] } } }
+    },
+  })
+  assert.equal(await answer('ping'), 'sambanova-ok')
+  assert.equal(called.length, 2)
+  assert.ok(called[1].includes('api.sambanova.ai'))
+})

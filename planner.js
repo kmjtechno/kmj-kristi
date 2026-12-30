@@ -15,6 +15,12 @@ const DEFAULT_AI_ENDPOINT = 'https://kmjtechno.com/api/modelfabric/v1/chat/compl
 const MODELFABRIC_MODELS_URL = 'https://kmjtechno.com/api/modelfabric/v1/models'
 const MODELFABRIC_POLICY = 'strict-free-cloud'
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
+const CEREBRAS_CHAT_ENDPOINT = 'https://api.cerebras.ai/v1/chat/completions'
+const SAMBANOVA_CHAT_ENDPOINT = 'https://api.sambanova.ai/v1/chat/completions'
+const MISTRAL_CHAT_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions'
+const COHERE_CHAT_ENDPOINT = 'https://api.cohere.ai/compatibility/v1/chat/completions'
+const GITHUB_MODELS_ENDPOINT = 'https://models.inference.ai.azure.com/chat/completions'
+const HF_ROUTER_ENDPOINT = 'https://router.huggingface.co/v1/chat/completions'
 const OPENROUTER_CHAT_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
 const GEMINI_OPENAI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const NVIDIA_CHAT_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions'
@@ -34,6 +40,22 @@ export const FREE_LLM_PROVIDERS = Object.freeze([
   { id: 'ollama', tier: 3, trainsOnData: false, cardRequired: false },
 ])
 
+export const MODELFABRIC_V2_13_TIER_POOL = Object.freeze([
+  { id: 'modelfabric', tier: 1, trainsOnData: false, cardRequired: false },
+  { id: 'groq', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'cerebras', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'sambanova', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'mistral', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'cohere', tier: 2, trainsOnData: true, cardRequired: false },
+  { id: 'cloudflare', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'github_models', tier: 2, trainsOnData: false, cardRequired: false },
+  { id: 'huggingface', tier: 2, trainsOnData: null, cardRequired: false },
+  { id: 'openrouter', tier: 2, trainsOnData: null, cardRequired: false },
+  { id: 'gemini', tier: 2, trainsOnData: true, cardRequired: false },
+  { id: 'nvidia', tier: 2, trainsOnData: true, cardRequired: false },
+  { id: 'ollama', tier: 3, trainsOnData: false, cardRequired: false },
+])
+
 export function getFreeLlmPoolStatus(env = process.env) {
   const has = (name) => Boolean(String(env?.[name] ?? '').trim())
   const configuredMap = {
@@ -46,6 +68,33 @@ export function getFreeLlmPoolStatus(env = process.env) {
     ollama: has('OLLAMA_URL') || has('KRISTI_LOCAL_AI_ENDPOINT'),
   }
   return FREE_LLM_PROVIDERS.map((p, idx) => ({
+    priority: idx + 1,
+    id: p.id,
+    tier: p.tier,
+    cardRequired: p.cardRequired,
+    sensitiveAllowed: p.trainsOnData === false,
+    configured: Boolean(configuredMap[p.id]),
+  }))
+}
+
+export function getExtendedFreeLlmPoolStatus(env = process.env) {
+  const has = (name) => Boolean(String(env?.[name] ?? '').trim())
+  const configuredMap = {
+    modelfabric: has('KMJ_AI_KEY') || has('MODELFABRIC_API_KEY') || has('KRISTI_AI_KEY'),
+    groq: has('GROQ_API_KEY'),
+    cerebras: has('CEREBRAS_API_KEY'),
+    sambanova: has('SAMBANOVA_API_KEY'),
+    mistral: has('MISTRAL_API_KEY'),
+    cohere: has('COHERE_API_KEY'),
+    cloudflare: has('CLOUDFLARE_ACCOUNT_ID') && has('CLOUDFLARE_API_TOKEN'),
+    github_models: has('GITHUB_MODELS_TOKEN'),
+    huggingface: has('HF_TOKEN') || has('HUGGINGFACE_API_KEY'),
+    openrouter: has('OPENROUTER_API_KEY'),
+    gemini: has('GEMINI_API_KEY') || has('GOOGLE_AI_API_KEY'),
+    nvidia: has('NVIDIA_API_KEY'),
+    ollama: has('OLLAMA_URL') || has('KRISTI_LOCAL_AI_ENDPOINT'),
+  }
+  return MODELFABRIC_V2_13_TIER_POOL.map((p, idx) => ({
     priority: idx + 1,
     id: p.id,
     tier: p.tier,
@@ -205,6 +254,12 @@ export function createModelFabricAnswerFn({
   geminiModel = DEFAULT_GEMINI_MODEL,
   nvidiaKey = '',
   nvidiaModel = DEFAULT_NVIDIA_MODEL,
+  cerebrasKey = '',
+  sambanovaKey = '',
+  mistralKey = '',
+  cohereKey = '',
+  githubModelsToken = '',
+  huggingfaceToken = '',
   ollamaUrl = '',
   ollamaModel = DEFAULT_OLLAMA_MODEL,
   mode = 'chat',
@@ -212,7 +267,7 @@ export function createModelFabricAnswerFn({
   fetchImpl = fetch,
 } = {}) {
   const hasCloudflare = Boolean(cloudflareAccountId && cloudflareToken)
-  if (!key && !groqKey && !hasCloudflare && !openRouterKey && !geminiKey && !nvidiaKey && !ollamaUrl) return null
+  if (!key && !groqKey && !cerebrasKey && !sambanovaKey && !mistralKey && !cohereKey && !hasCloudflare && !githubModelsToken && !huggingfaceToken && !openRouterKey && !geminiKey && !nvidiaKey && !ollamaUrl) return null
   const localCooldowns = new Map()
   const isCooling = (name, now) => {
     if (cooldownStore?.isProviderCoolingDown) return cooldownStore.isProviderCoolingDown(name, now)
@@ -270,6 +325,30 @@ export function createModelFabricAnswerFn({
           if (text) return text
         }
         if (res.status === 429) tripCooldown('groq', res, now)
+      } catch {
+        // Fail over to next free provider
+      }
+    }
+
+    // Tier 2a-ext: ModelFabric v2 13-tier direct free failover pool (Cerebras, SambaNova, Mistral, Cohere, GitHub Models, HF)
+    const extProviders = [
+      { id: 'cerebras', url: CEREBRAS_CHAT_ENDPOINT, key: cerebrasKey, model: 'llama-3.3-70b', sensitiveOk: true },
+      { id: 'sambanova', url: SAMBANOVA_CHAT_ENDPOINT, key: sambanovaKey, model: 'Meta-Llama-3.3-70B-Instruct', sensitiveOk: true },
+      { id: 'mistral', url: MISTRAL_CHAT_ENDPOINT, key: mistralKey, model: 'mistral-small-latest', sensitiveOk: true },
+      { id: 'cohere', url: COHERE_CHAT_ENDPOINT, key: cohereKey, model: 'command-r-plus', sensitiveOk: false },
+      { id: 'github_models', url: GITHUB_MODELS_ENDPOINT, key: githubModelsToken, model: 'gpt-4o-mini', sensitiveOk: true },
+      { id: 'huggingface', url: HF_ROUTER_ENDPOINT, key: huggingfaceToken, model: 'meta-llama/Llama-3.3-70B-Instruct', sensitiveOk: false },
+    ]
+    for (const p of extProviders) {
+      if (!p.key || (isSensitive && !p.sensitiveOk) || isCooling(p.id, now)) continue
+      try {
+        const res = await postChatJson(p.url, p.key, { model: p.model, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        if (res.ok) {
+          const data = await res.json()
+          const text = data?.choices?.[0]?.message?.content ?? ''
+          if (text) return text
+        }
+        if (res.status === 429 || res.status === 402) tripCooldown(p.id, res, now)
       } catch {
         // Fail over to next free provider
       }

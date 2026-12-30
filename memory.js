@@ -16,6 +16,49 @@ function sanitizeFtsQuery(raw) {
   return tokens.map(t => '"' + t.replace(/"/g, '""') + '"').join(' OR ')
 }
 
+function fnv1a32(str) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h
+}
+
+export function computeLocalEmbedding(text, dims = 64) {
+  const d = Math.max(8, Math.min(256, Number(dims) || 64))
+  const vec = new Float64Array(d)
+  const clean = String(text ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
+    .trim()
+  if (!clean) return Array.from(vec)
+  const tokens = clean.split(/\s+/).filter(Boolean).slice(0, 128)
+  const addFeature = (feat, weight = 1) => {
+    const h = fnv1a32(feat)
+    const idx = h % d
+    const sign = (h & 0x80000000) ? -1 : 1
+    vec[idx] += sign * weight
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]
+    addFeature(`w:${tok}`, 1.5)
+    if (i + 1 < tokens.length) addFeature(`b:${tok}_${tokens[i + 1]}`, 1.0)
+    if (tok.length >= 3) {
+      const padded = `^${tok}$`
+      for (let j = 0; j <= padded.length - 3; j++) {
+        addFeature(`c:${padded.slice(j, j + 3)}`, 0.45)
+      }
+    }
+  }
+  let normSq = 0
+  for (let i = 0; i < d; i++) normSq += vec[i] * vec[i]
+  const norm = Math.sqrt(normSq)
+  if (norm <= 0) return Array.from(vec)
+  return Array.from(vec, v => Number((v / norm).toFixed(6)))
+}
+
 export class JarvisMemory {
   constructor(db) {
     this.db = db
@@ -96,7 +139,9 @@ export class JarvisMemory {
       `INSERT INTO jarvis_memories(kind, title, body, origin, importance, source_uri, created_ms, accessed_ms)
        VALUES(?,?,?,?,?,?,?,?)`
     ).run(kind, t, b, origin, imp, sourceUri, now, now)
-    return Number(info.lastInsertRowid)
+    const id = Number(info.lastInsertRowid)
+    try { this.saveEmbedding(id, computeLocalEmbedding(`${t} ${b}`), now) } catch {}
+    return id
   }
 
   supersede(oldId, entry) {
@@ -224,6 +269,22 @@ export class JarvisMemory {
     return { memoryId: id, dims: clean.length }
   }
 
+  backfillEmbeddings(now = Date.now(), limit = 200) {
+    const missing = this.db.prepare(`
+      SELECT m.id, m.title, m.body
+      FROM jarvis_memories m
+      LEFT JOIN jarvis_memory_vectors v ON v.memory_id = m.id
+      WHERE v.memory_id IS NULL AND m.superseded_by IS NULL
+      LIMIT ?
+    `).all(Math.max(1, Math.min(1000, Number(limit) || 200)))
+    let count = 0
+    for (const row of missing) {
+      this.saveEmbedding(row.id, computeLocalEmbedding(`${row.title} ${row.body}`), now)
+      count++
+    }
+    return count
+  }
+
   hybridRecall(query, { queryVector = null, limit = 5, trustedOnly = true, kind = null, rrfK = 60, now = Date.now() } = {}) {
     const cap = Math.max(1, Math.min(10, Number(limit) || 5))
     const k = Math.max(1, Number(rrfK) || 60)
@@ -233,8 +294,12 @@ export class JarvisMemory {
       byId.set(row.id, { ...row, lexicalRank: idx + 1, vectorRank: null, vectorSim: null })
     })
 
-    if (Array.isArray(queryVector) && queryVector.length >= 2) {
-      const qv = queryVector.map(Number)
+    const effectiveQueryVec = Array.isArray(queryVector) && queryVector.length >= 2
+      ? queryVector
+      : (String(query ?? '').trim() ? computeLocalEmbedding(query) : null)
+
+    if (Array.isArray(effectiveQueryVec) && effectiveQueryVec.length >= 2) {
+      const qv = effectiveQueryVec.map(Number)
       const qNorm = Math.sqrt(qv.reduce((s, x) => s + x * x, 0))
       if (qNorm > 0) {
         const vecRows = this.db.prepare(`

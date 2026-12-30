@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
-import { getFreeLlmPoolStatus, planWithModelFabric, WorkflowJournal, runReActAgentLoop } from './planner.js'
+import { getFreeLlmPoolStatus, getExtendedFreeLlmPoolStatus, planWithModelFabric, WorkflowJournal, runReActAgentLoop } from './planner.js'
 import { collectLiveBriefing, executeTierATool, probePublicSite, tryJarvisInstantAction } from './jarvis-core.js'
 import { scanSkillSafety } from './dream-engine.js'
 import { executeApprovedAction } from './action-executor.js'
@@ -427,6 +427,12 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     <div class="card">
       <h2>KMJ Ecosystem Matrix <button class="btn-chip" id="ecoScanBtn" style="padding:3px 9px;font-size:11px">Scan All</button></h2>
       <div id="ecoMatrix"><span style="color:var(--mute)">Loading KMJ ecosystem...</span></div>
+    </div>
+
+    <div class="card">
+      <h2>OTel GenAI Telemetry <span id="otelBadge" class="badge">v5.1</span> <button class="btn-chip" id="otelRefreshBtn" style="padding:3px 9px;font-size:11px">Refresh</button></h2>
+      <div id="otelDemotions" style="margin-bottom:8px"></div>
+      <div id="otelSpans"><span style="color:var(--mute)">No GenAI spans recorded yet.</span></div>
     </div>
 
     <div class="card">
@@ -923,6 +929,23 @@ async function refresh() {
     if (em && s.ecosystem?.items) {
       em.innerHTML = s.ecosystem.items.map(i => '<div class="row"><div><strong>' + esc(i.name) + '</strong><small class="sub">' + esc(i.role) + ' · ' + esc(i.detail) + '</small></div><span class="badge st-' + esc(i.status === 'online' ? 'done' : i.status === 'degraded' ? 'failed' : 'queued') + '">' + esc(i.status) + '</span></div>').join('');
     }
+    const osEl = document.getElementById('otelSpans');
+    const odEl = document.getElementById('otelDemotions');
+    if (osEl) {
+      try {
+        const ot = await api('/api/otel');
+        const spans = ot.spans || [];
+        const dems = ot.demotions || [];
+        const ob = document.getElementById('otelBadge');
+        if (ob) ob.textContent = spans.length + ' spans · ' + dems.length + ' demotions';
+        if (odEl) {
+          odEl.innerHTML = dems.length
+            ? dems.map(d => '<div class="row"><div><strong>Tier-C Demoted: ' + esc(d.action) + '</strong><small class="sub">' + esc(d.reason || 'Blast-radius guard') + '</small></div><span class="badge st-failed">Tier-C</span></div>').join('')
+            : '';
+        }
+        osEl.innerHTML = spans.slice(0, 8).map(sp => '<div class="row"><div><strong>' + esc(sp['gen_ai.operation.name'] || 'chat') + ' · ' + esc(sp['gen_ai.provider.name'] || 'local') + '</strong><small class="sub">' + esc(sp['gen_ai.request.model'] || '-') + ' · ' + esc(sp['gen_ai.usage.input_tokens'] || 0) + '→' + esc(sp['gen_ai.usage.output_tokens'] || 0) + ' tok</small></div><span class="badge st-' + esc(sp.status === 'ok' ? 'done' : 'failed') + '">' + esc(sp.latency_ms || 0) + 'ms</span></div>').join('') || '<span style="color:var(--mute)">No GenAI spans recorded yet.</span>';
+      } catch {}
+    }
     const cr = document.getElementById('ciRepairList');
     if (cr) {
       const reps = s.devEngine?.ciRepairs || [];
@@ -1190,6 +1213,8 @@ document.getElementById('ecoScanBtn').onclick = async () => {
     refresh();
   } catch(e){ showToast(e.message, true); }
 };
+const otelBtn = document.getElementById('otelRefreshBtn');
+if (otelBtn) otelBtn.onclick = () => { showToast('Refreshing OTel GenAI telemetry...'); refresh(); };
 document.getElementById('devPlanForm').onsubmit = async e => {
   e.preventDefault();
   const repo = document.getElementById('devRepoSel').value;
@@ -1703,6 +1728,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
             llmPool: getFreeLlmPoolStatus(),
+            llmPool13: getExtendedFreeLlmPoolStatus(),
             supreme: supreme ? supreme.status() : null,
             ts: Date.now(),
           })
