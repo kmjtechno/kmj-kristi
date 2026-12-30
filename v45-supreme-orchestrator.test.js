@@ -107,3 +107,43 @@ test('SupremeOrchestrator reports zero manual action when ecosystem is healthy a
   assert.equal(bad2.newlyNotifiable.length, 0)
   db.close()
 })
+
+test('SupremeOrchestrator ignores retired google-vps in fleet count and tracks ModelFabric health', async () => {
+  const db = createMemDb()
+  const ecoOk = new EcosystemCoordinator(db, {
+    probeUrl: async () => ({ ok: true, status: 200, latencyMs: 25 }),
+  })
+  const supreme = new SupremeOrchestrator(db, { escalationCooldownMs: 600000 })
+
+  const healthy = await supreme.runCycle({
+    ecosystem: ecoOk,
+    fleetOverview: {
+      totalAuthorizedProjects: 3,
+      ready: 2,
+      lanes: [
+        { device: 'kmj-codebridge-elite', operational: true },
+        { device: 'kmj-kristi-kmj-elite', operational: true },
+        { device: 'google-vps', operational: false },
+      ],
+    },
+    modelFabricStatus: { ok: true, status: 200, readyModels: 34, authAlerts: 0, expiringTokens: 0 },
+    hostVitals: { diskUsedPct: 30, memUsedPct: 40 },
+    now: 2000000,
+  })
+  assert.equal(healthy.healthScore, 100)
+  assert.equal(healthy.ownerEffortRequired, false)
+  assert.equal(healthy.modelFabric.readyModels, 34)
+  assert.ok(healthy.executiveReport.includes('ModelFabric: 34 free model(s) ready'))
+
+  const degraded = await supreme.runCycle({
+    ecosystem: ecoOk,
+    modelFabricStatus: { ok: false, status: 401, readyModels: 0, authAlerts: 1, expiringTokens: 1 },
+    hostVitals: { diskUsedPct: 30, memUsedPct: 40 },
+    now: 2700000,
+  })
+  assert.equal(degraded.ownerEffortRequired, true)
+  assert.ok(degraded.escalations.some(e => e.title.includes('ModelFabric')))
+  assert.ok(degraded.healthScore < 100)
+  db.close()
+})
+

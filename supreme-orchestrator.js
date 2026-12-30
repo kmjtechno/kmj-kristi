@@ -28,11 +28,13 @@ export class SupremeOrchestrator {
     maxAutoRetriesPerHour = 3,
     escalationCooldownMs = 30 * 60000,
     ecosystemRefreshMs = 4 * 60000,
+    retiredDevices = ['google-vps'],
   } = {}) {
     this.db = db
     this.maxAutoRetriesPerHour = Math.max(1, Math.min(10, Number(maxAutoRetriesPerHour) || 3))
     this.escalationCooldownMs = Math.max(60000, Number(escalationCooldownMs) || 30 * 60000)
     this.ecosystemRefreshMs = Math.max(30000, Number(ecosystemRefreshMs) || 4 * 60000)
+    this.retiredDevices = new Set(Array.isArray(retiredDevices) ? retiredDevices.map(d => String(d).toLowerCase()) : ['google-vps'])
     this.lastCycle = null
     this.lastEscalationSent = new Map()
 
@@ -77,6 +79,7 @@ export class SupremeOrchestrator {
     dream = null,
     remote = null,
     fleetOverview = null,
+    modelFabricStatus = null,
     hostVitals = null,
     watchdog = null,
     ciHeal = null,
@@ -213,15 +216,56 @@ export class SupremeOrchestrator {
     }
 
     if (fleetOverview && Number(fleetOverview.totalAuthorizedProjects) > 0) {
-      const offline = Number(fleetOverview.totalAuthorizedProjects) - Number(fleetOverview.ready || 0)
+      let activeTotal = Number(fleetOverview.totalAuthorizedProjects)
+      let activeReady = Number(fleetOverview.ready || 0)
+      if (Array.isArray(fleetOverview.lanes) && fleetOverview.lanes.length > 0) {
+        const activeLanes = fleetOverview.lanes.filter(l => !this.retiredDevices.has(String(l?.device || '').toLowerCase()))
+        activeTotal = activeLanes.length
+        activeReady = activeLanes.filter(l => Boolean(l?.operational) || l?.connectionStatus === 'READY').length
+      }
+      const offline = Math.max(0, activeTotal - activeReady)
       if (offline > 0) {
         escalations.push({
           key: hashKey(['fleet_offline', offline]),
           severity: 'normal',
           tier: 'C',
           title: `${offline} CodeBridge Project Lane(s) Offline`,
-          detail: `${fleetOverview.ready}/${fleetOverview.totalAuthorizedProjects} projects ready.`,
+          detail: `${activeReady}/${activeTotal} active projects ready.`,
           recommendedAction: 'Verify offline workstation/VPS agent connectivity.',
+        })
+      }
+    }
+
+    const mfRaw = typeof modelFabricStatus === 'function'
+      ? await Promise.resolve(modelFabricStatus()).catch(() => null)
+      : modelFabricStatus
+    const modelFabric = mfRaw && typeof mfRaw === 'object'
+      ? {
+          ok: Boolean(mfRaw.ok),
+          status: Number(mfRaw.status || 0),
+          readyModels: Math.max(0, Number(mfRaw.readyModels || 0)),
+          authAlerts: Math.max(0, Number(mfRaw.authAlerts || 0)),
+          expiringTokens: Math.max(0, Number(mfRaw.expiringTokens || 0)),
+        }
+      : null
+    if (modelFabric) {
+      if (!modelFabric.ok || modelFabric.readyModels === 0) {
+        escalations.push({
+          key: hashKey(['modelfabric_down', modelFabric.status, modelFabric.readyModels]),
+          severity: 'high',
+          tier: 'C',
+          title: 'ModelFabric Free-Cloud Pool Needs Attention',
+          detail: `HTTP ${modelFabric.status || 'err'}, ${modelFabric.readyModels} ready model(s), ${modelFabric.authAlerts} auth alert(s).`,
+          recommendedAction: 'Run modelfabric:refresh or rotate API token in /operator/modelfabric.',
+        })
+      } else if (modelFabric.authAlerts > 0 || modelFabric.expiringTokens > 0) {
+        escalations.push({
+          key: hashKey(['modelfabric_warn', modelFabric.authAlerts, modelFabric.expiringTokens]),
+          severity: 'normal',
+          tier: 'C',
+          title: 'ModelFabric Renewal Recommended',
+          detail: `${modelFabric.authAlerts} provider auth alert(s), ${modelFabric.expiringTokens} token(s) expiring soon.`,
+          recommendedAction: 'Check /operator/modelfabric to reconnect provider or rotate token.',
         })
       }
     }
@@ -250,6 +294,7 @@ export class SupremeOrchestrator {
       healthScore,
       ecosystem: ecoSnap ? { healthyCount: ecoSnap.healthyCount, totalCount: ecoSnap.totalCount } : null,
       remote: remote || null,
+      modelFabric,
       autoHealed,
       escalations,
       newlyNotifiable,
@@ -285,6 +330,9 @@ export class SupremeOrchestrator {
     }
     if (cycle.remote) {
       lines.push(`• Fleet: ${cycle.remote.online}/${cycle.remote.devices} devices online`)
+    }
+    if (cycle.modelFabric) {
+      lines.push(`• ModelFabric: ${cycle.modelFabric.readyModels} free model(s) ready${cycle.modelFabric.ok ? '' : ' (attention needed)'}`)
     }
     if (cycle.autoHealed?.length) {
       lines.push(`• Auto-Healed (0 manual effort): ${cycle.autoHealed.map(a => a.detail).join(' | ')}`)
