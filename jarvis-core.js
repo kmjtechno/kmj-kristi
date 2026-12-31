@@ -12,6 +12,7 @@ export const ALLOWED_SYSTEMD_UNITS = Object.freeze([
   'nginx',
   'postgresql',
   'postfix.service',
+  'kmj-mail-engine.service',
   'php8.4-fpm.service',
   'kmj-kristi-jarvis.service',
   'kmj-codebridge-kmj-kristi.service',
