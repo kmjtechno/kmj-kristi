@@ -26,6 +26,7 @@ export class ApprovalGate {
         target TEXT NOT NULL,
         target_hash TEXT NOT NULL,
         payload_hash TEXT NOT NULL,
+        payload_json TEXT,
         diff_summary TEXT NOT NULL,
         origin TEXT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','expired','auto')),
@@ -44,6 +45,10 @@ export class ApprovalGate {
         ts_ms INTEGER NOT NULL
       );
     `)
+    const cols = this.db.prepare('PRAGMA table_info(pending_approvals)').all()
+    if (!cols.some(c => c.name === 'payload_json')) {
+      this.db.exec('ALTER TABLE pending_approvals ADD COLUMN payload_json TEXT')
+    }
   }
 
   sign(id, action, targetHash, payloadHash, expiresMs) {
@@ -66,13 +71,15 @@ export class ApprovalGate {
     const id = randomBytes(4).toString('hex')
     const tHash = String(targetHash || sha256(target))
     const pHash = sha256(payload)
+    const rawPayload = typeof payload === 'string' ? payload : JSON.stringify(payload ?? {})
+    const storedPayload = rawPayload.length <= 32768 ? rawPayload : null
     const expiresMs = now + Math.max(30000, Math.min(900000, Number(ttlMs) || 600000))
     const auto = tier === 'A' || tier === 'B'
     const status = auto ? 'auto' : 'pending'
     this.db.prepare(
-      `INSERT INTO pending_approvals(id, tier, action, target, target_hash, payload_hash, diff_summary, origin, status, expires_ms, created_ms, decided_ms)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).run(id, tier, action, target, tHash, pHash, String(diffSummary).slice(0, 500), origin, status, expiresMs, now, auto ? now : null)
+      `INSERT INTO pending_approvals(id, tier, action, target, target_hash, payload_hash, payload_json, diff_summary, origin, status, expires_ms, created_ms, decided_ms)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(id, tier, action, target, tHash, pHash, storedPayload, String(diffSummary).slice(0, 500), origin, status, expiresMs, now, auto ? now : null)
 
     if (auto) {
       this.recordReceipt({ approvalId: id, tier, action, target, status: 'auto_approved', rollbackRef: null, now })
@@ -99,12 +106,21 @@ export class ApprovalGate {
     if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
       throw Error('INVALID_APPROVAL_TOKEN')
     }
+    let payload = {}
+    if (row.payload_json !== null && row.payload_json !== undefined) {
+      let parsed = row.payload_json
+      try { parsed = JSON.parse(row.payload_json) } catch {}
+      if (sha256(parsed) !== row.payload_hash && sha256(row.payload_json) !== row.payload_hash) {
+        throw Error('PAYLOAD_INTEGRITY_MISMATCH')
+      }
+      payload = parsed
+    }
     const changed = this.db.prepare(
       "UPDATE pending_approvals SET status='approved', decided_ms=? WHERE id=? AND status='pending'"
     ).run(now, id).changes
     if (changed !== 1) throw Error('APPROVAL_RACE_REJECTED')
     this.recordReceipt({ approvalId: id, tier: row.tier, action: row.action, target: row.target, status: 'approved', rollbackRef: null, now })
-    return { id: row.id, tier: row.tier, action: row.action, target: row.target, status: 'approved' }
+    return { id: row.id, tier: row.tier, action: row.action, target: row.target, status: 'approved', payload }
   }
 
   reject(id, now = Date.now()) {

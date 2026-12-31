@@ -820,7 +820,7 @@ async function refresh() {
     document.getElementById('kDone').textContent = s.jobs.filter(j => j.state === 'done').length;
     document.getElementById('kPend').textContent = s.approvals.length;
     document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Online';
-    document.getElementById('kAi').textContent = s.aiReady ? 'Cloud' : 'Local';
+    document.getElementById('kAi').textContent = s.modelFabric?.ok ? ('MF (' + (s.modelFabric.readyModels || 0) + ')') : (s.aiReady ? 'Cloud' : 'Local');
     if (s.host) {
       document.getElementById('vHost').textContent = s.host.hostname || 'KMJ-elite';
       document.getElementById('vLoad').textContent = String(s.host.load1m);
@@ -2235,10 +2235,31 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
+  const authFails = new Map()
+  const AUTH_WINDOW_MS = 5 * 60000
+  const AUTH_MAX_FAILS = 10
+
+  const getClientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim()
+  const isRateLimited = ip => {
+    const rec = authFails.get(ip)
+    if (!rec) return false
+    if (Date.now() > rec.resetAt) { authFails.delete(ip); return false }
+    return rec.count >= AUTH_MAX_FAILS
+  }
+  const recordAuthFail = ip => {
+    const now = Date.now()
+    const rec = authFails.get(ip)
+    if (!rec || now > rec.resetAt) {
+      if (authFails.size > 200) authFails.clear()
+      authFails.set(ip, { count: 1, resetAt: now + AUTH_WINDOW_MS })
+    } else {
+      rec.count++
+    }
+  }
 
   const sendJson = (res, status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -2249,9 +2270,15 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
     const url = new URL(req.url || '/', 'http://localhost')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=()')
 
     if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'",
+      })
       res.end(APP_HTML); return
     }
     if (req.method === 'GET' && url.pathname === '/manifest.json') {
@@ -2368,10 +2395,19 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
     }
 
     if (url.pathname.startsWith('/api/')) {
+      if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+        sendJson(res, 403, { error: 'FORBIDDEN_ORIGIN' }); return
+      }
+      const clientIp = getClientIp(req)
+      if (isRateLimited(clientIp)) {
+        sendJson(res, 429, { error: 'RATE_LIMITED' }); return
+      }
       const auth = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
       if (!safeEqualToken(auth, appToken)) {
+        recordAuthFail(clientIp)
         sendJson(res, 401, { error: 'UNAUTHORIZED' }); return
       }
+      authFails.delete(clientIp)
       try {
         if (req.method === 'GET' && url.pathname === '/api/state') {
           const jobs = queue.db.prepare(
@@ -2428,6 +2464,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             remote: currentRemote(),
             host: hostVitals(),
             aiReady: Boolean(aiReady || typeof answerFn === 'function'),
+            modelFabric: typeof modelFabricHealth === 'function' ? modelFabricHealth() : null,
             llmPool: getFreeLlmPoolStatus(),
             llmPool13: getExtendedFreeLlmPoolStatus(),
             supreme: supreme ? supreme.status() : null,
@@ -2796,7 +2833,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
             if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
           }
-          sendJson(res, 200, { mode: 'planner', ...planned })
+          sendJson(res, 200, { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/otel') {

@@ -5,7 +5,7 @@ export const KMJ_ECOSYSTEM_CATALOG = Object.freeze([
   { id: 'kmj-main-platform', name: 'KMJ Main Platform', role: 'Customer Portal, Licensing & Billing', url: 'https://kmjtechno.com', host: 'KMJ-elite', tier: 'production' },
   { id: 'kmj-kristi', name: 'Kristi AI', role: 'Autonomous AI Chief of Staff & Mobile PWA', url: 'https://kristi.kmjtechno.com/api/version', host: 'KMJ-elite', tier: 'production' },
   { id: 'kmj-omnidesk', name: 'KMJ OmniDesk', role: 'Rust Remote Desktop & Low-Bandwidth Transfer', url: 'https://kmjtechno.com/omnidesk', host: 'P520 / Production', tier: 'production' },
-  { id: 'kmj-codebridge', name: 'KMJ CodeBridge', role: 'Multi-Device AI Engineering Gateway', url: 'https://kmjtechno.com', host: 'KMJ-elite + P520', tier: 'production' },
+  { id: 'kmj-codebridge', name: 'KMJ CodeBridge', role: 'Multi-Device AI Engineering Gateway', url: 'https://kmjtechno.com/api/v5/connect-status', host: 'KMJ-elite + P520', tier: 'production' },
   { id: 'kmj-mail-engine', name: 'KMJ Mail Engine', role: 'Enterprise Postfix & Attachment Security', url: null, host: 'KMJ-elite', tier: 'service' },
   { id: 'kmj-cloudos', name: 'KMJ CloudOS', role: 'Cloud Infrastructure Control Plane', url: null, host: 'KMJ-elite', tier: 'service' },
   { id: 'kmj-calibration-studio', name: 'KMJ Calibration Studio', role: 'Display Calibration Suite', url: null, host: 'P520 Workstation', tier: 'desktop' },
@@ -15,6 +15,7 @@ export const KMJ_ECOSYSTEM_CATALOG = Object.freeze([
 export const ALLOWED_PROBE_URLS = Object.freeze([
   'https://kmjtechno.com',
   'https://kmjtechno.com/omnidesk',
+  'https://kmjtechno.com/api/v5/connect-status',
   'https://kristi.kmjtechno.com/api/version',
 ])
 

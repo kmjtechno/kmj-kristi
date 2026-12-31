@@ -125,6 +125,8 @@ if (import.meta.main) {
   const ciHeal = new CiSelfHealLoop(queue.db)
   const supreme = new SupremeOrchestrator(queue.db)
   let lastSupremeRunMs = 0
+  let lastModelFabricHealth = null
+  let watchdogRunning = false
 
   const fetchFleetOverview = async () => {
     if (!mcpRead) return null
@@ -145,22 +147,31 @@ if (import.meta.main) {
         headers: { Accept: 'application/json', Authorization: `Bearer ${cfg.aiKey}` },
         signal: AbortSignal.timeout(12000),
       })
-      if (!res.ok) return { ok: false, status: res.status, readyModels: 0, authAlerts: res.status === 401 || res.status === 403 ? 1 : 0, expiringTokens: 0 }
+      if (!res.ok) {
+        lastModelFabricHealth = { ok: false, status: res.status, readyModels: 0, authAlerts: res.status === 401 || res.status === 403 ? 1 : 0, expiringTokens: 0, checkedAt: Date.now() }
+        return lastModelFabricHealth
+      }
       const body = await res.json().catch(() => ({}))
       const models = Array.isArray(body?.data) ? body.data : []
-      return {
+      lastModelFabricHealth = {
         ok: true,
         status: res.status,
         readyModels: models.length,
         authAlerts: Number(body?.modelfabric?.auth_alerts || 0),
         expiringTokens: Number(body?.modelfabric?.expiring_tokens || 0),
+        checkedAt: Date.now(),
       }
+      return lastModelFabricHealth
     } catch {
-      return { ok: false, status: 0, readyModels: 0, authAlerts: 0, expiringTokens: 0 }
+      lastModelFabricHealth = { ok: false, status: 0, readyModels: 0, authAlerts: 0, expiringTokens: 0, checkedAt: Date.now() }
+      return lastModelFabricHealth
     }
   }
 
   const runWatchdog = async () => {
+    if (watchdogRunning) return
+    watchdogRunning = true
+    try {
     const res = await watchdog.tick().catch(() => null)
     if (res?.host) {
       telemetry.record({
@@ -262,8 +273,12 @@ if (import.meta.main) {
         await webPush.sendAll({ title: `Kristi ${due.slot === 'morning' ? 'Morning' : 'Evening'} Briefing`, body: b.headline, url: '/', urgency: 'normal' }).catch(() => {})
       }
     }
+    } finally {
+      watchdogRunning = false
+    }
   }
   runWatchdog()
+  probeModelFabricHealth().catch(() => {})
   const watchdogTimer = setInterval(runWatchdog, 60000)
   // Nightly/idle Dream memory consolidation (every 6 hours, 1 free-tier call max)
   const dreamTimer = setInterval(() => { dream.runDream({ memory, answerFn }).catch(() => {}) }, 6 * 3600000)
@@ -310,6 +325,7 @@ if (import.meta.main) {
       ciHeal,
       supreme,
       mcpBridge: mcpRead,
+      modelFabricHealth: () => lastModelFabricHealth,
       aiKey: cfg.aiKey,
       aiEndpoint: cfg.aiEndpoint,
     })
