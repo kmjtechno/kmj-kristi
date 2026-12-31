@@ -197,6 +197,8 @@ test('v5.2 mobile-app: serves authenticated /api/voice/config, /api/voice/tts, /
       assert.match(html, /setOrbLevel/)
       assert.match(html, /NEURAL_STT_COOL_UNTIL/)
       assert.match(html, /startBrowserKvListen/)
+      assert.match(html, /startBargeInMonitor/)
+      assert.match(html, /stopBargeInMonitor/)
       assert.match(html, /lastInterim/)
       assert.match(html, /msg-speak/)
       assert.equal(/jarvis/i.test(html), false)

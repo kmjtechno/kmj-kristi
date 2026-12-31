@@ -1,6 +1,12 @@
 # Kristi AI · KMJ TECHNO
 
-Private single-owner autonomous AI Chief of Staff, Supreme Ecosystem OS & installable Mobile App (PWA), **v5.0**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5 + Vector RRF, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget**, and official **locked KMJ TECHNO branding**.
+Private single-owner autonomous AI Chief of Staff, Neural Voice OS & installable Mobile App (PWA), **v5.4**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5 + Vector RRF, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget** with a single unified `MODELFABRIC_API_KEY`, and official **locked KMJ TECHNO branding**.
+
+## v5.2 – v5.4 Neural Voice OS & Realtime Mobile UX
+
+- **Zero-Dep Neural Indian Female Voice (`voice-server.js`, `voice-engine.js`)**: Microsoft Edge Neural Indian Female TTS (`hi-IN-SwaraNeural`, `en-IN-NeerjaNeural`, `en-IN-NeerjaExpressiveNeural`) with Devanagari brand phonetics (`kmjtechno` → `के एम जे टेक्नो`, `KMJ` → `के एम जे`, `Kristi` → `क्रिस्टी`), sentence-chunked prefetch pipelining, and automatic Android/iOS `<audio>` unlock.
+- **Unified Single-Token Hybrid Hearing (`voice-server.js`, `mobile-app.js`)**: Routes Neural Whisper STT through the single unified `MODELFABRIC_API_KEY` (`POST /api/modelfabric/v1/audio/transcriptions`), with adaptive ambient-noise VAD, live RMS Voice Orb ring, automatic 3-minute cooldown fallback to Smart Browser Mic (`SpeechRecognition`) + Android Chrome `lastInterim` recovery, and full-duplex acoustic Barge-In.
+- **Mobile PWA Voice Studio & Native Polish (`mobile-app.js`)**: Full Voice Studio Controls (engine, persona, speed slider, Auto-Speak, Hands-Free + 450ms echo-guard, Barge-In, Replay), 0-token offline voice shortcuts (`ruko`/`chup`, `dobara bolo`/`repeat`), 1-tap `Listen` on every chat reply, and PWA home-screen shortcuts (`Kristi Live Voice`, `Morning Briefing`).
 
 ## v5.0 Supreme Ecosystem OS Upgrades
 

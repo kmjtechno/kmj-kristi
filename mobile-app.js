@@ -1598,6 +1598,7 @@ document.getElementById('vsTestVoiceBtn')?.addEventListener('click', () => {
 });
 
 function stopAllSpeech() {
+  if (typeof stopBargeInMonitor === 'function') stopBargeInMonitor();
   TTS_GEN++;
   for (const c of TTS_ABORTS) { try { c.abort(); } catch {} }
   TTS_ABORTS = [];
@@ -1968,10 +1969,77 @@ async function handleVoiceUtterance(spoken) {
   }
 }
 
+let ACTIVE_BARGE_STOP = null;
+function stopBargeInMonitor() {
+  if (ACTIVE_BARGE_STOP) {
+    const fn = ACTIVE_BARGE_STOP;
+    ACTIVE_BARGE_STOP = null;
+    try { fn(); } catch {}
+  }
+}
+
+async function startBargeInMonitor(onInterrupt) {
+  stopBargeInMonitor();
+  if (!VOICE_BARGEIN || !navigator.mediaDevices?.getUserMedia) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    const ctx = new AudioCtx();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    let stopped = false;
+    let hotFrames = 0;
+    let rafId = 0;
+    const startedAt = Date.now();
+    const cleanup = () => {
+      if (stopped) return;
+      stopped = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      try { stream.getTracks().forEach(t => t.stop()); } catch {}
+      try { ctx.close(); } catch {}
+    };
+    ACTIVE_BARGE_STOP = cleanup;
+    const tick = () => {
+      if (stopped) return;
+      if (Date.now() - startedAt > 600) {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        if (rms > 0.068) {
+          hotFrames++;
+          if (hotFrames >= 5) {
+            stopBargeInMonitor();
+            if (onInterrupt) onInterrupt();
+            return;
+          }
+        } else {
+          hotFrames = 0;
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  } catch {}
+}
+
 function kvSpeakAndLoop(spokenText, displayText) {
   if (!kvActive) return;
   setKvState('speaking', 'KRISTI AI SPEAKING...', displayText || spokenText);
+  if (VOICE_BARGEIN) {
+    startBargeInMonitor(() => {
+      if (!kvActive) return;
+      stopAllSpeech();
+      startKvListen();
+    });
+  }
   speakClean(spokenText, err => {
+    stopBargeInMonitor();
     if (!kvActive) return;
     if (err || !VOICE_HANDSFREE) { setKvState('', 'TAP ORB TO SPEAK'); return; }
     setTimeout(() => { if (kvActive && !ACTIVE_AUDIO && !window.speechSynthesis?.speaking) startKvListen(); }, 450);
