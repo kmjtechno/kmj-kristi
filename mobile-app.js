@@ -1288,6 +1288,10 @@ document.getElementById('mailQueueForm').onsubmit = async e => {
 // Hinglish Voice Intelligence: Smart Indian Voice Picker, Clean Chunked TTS & Live Interim STT
 const micBtn = document.getElementById('micBtn');
 const kvLangSel = document.getElementById('kvLangSel');
+if (!localStorage.getItem('kristi_voice_v2_in_fem')) {
+  localStorage.setItem('kristi_voice_lang', 'hi-IN');
+  localStorage.setItem('kristi_voice_v2_in_fem', '1');
+}
 let VOICE_LANG = localStorage.getItem('kristi_voice_lang') || 'hi-IN';
 if (kvLangSel) {
   kvLangSel.value = VOICE_LANG;
