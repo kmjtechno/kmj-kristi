@@ -71,6 +71,10 @@ const MANIFEST_JSON = JSON.stringify({
     { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
     { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
   ],
+  shortcuts: [
+    { name: 'Kristi Live Voice', short_name: 'Voice', url: '/?mode=voice', icons: [{ src: '/icon-192.png', sizes: '192x192' }] },
+    { name: 'Morning Briefing', short_name: 'Briefing', url: '/?mode=briefing', icons: [{ src: '/icon-192.png', sizes: '192x192' }] },
+  ],
 })
 
 const SERVICE_WORKER_JS = `
@@ -769,7 +773,20 @@ function renderChat() {
   for (const m of items) {
     const d = document.createElement('div');
     d.className = 'msg' + (m.cls ? ' ' + m.cls : '');
-    d.textContent = m.text;
+    const txt = document.createElement('div');
+    txt.textContent = m.text;
+    d.appendChild(txt);
+    if (!m.cls) {
+      const sp = document.createElement('button');
+      sp.type = 'button';
+      sp.className = 'btn-chip msg-speak';
+      sp.style.marginTop = '6px';
+      sp.style.fontSize = '11px';
+      sp.style.padding = '3px 9px';
+      sp.textContent = 'Listen';
+      sp.onclick = () => { unlockMobileAudio(); speakClean(m.text); };
+      d.appendChild(sp);
+    }
     log.appendChild(d);
   }
 }
@@ -1549,10 +1566,11 @@ function syncVoiceStudioUi() {
   const asb = document.getElementById('vsAutoSpeakBtn'); if (asb) { asb.textContent = 'Auto-Speak: ' + (VOICE_OUT ? 'ON' : 'OFF'); asb.className = VOICE_OUT ? 'btn-ok' : 'btn-no'; }
   const hfb = document.getElementById('vsHandsFreeBtn'); if (hfb) { hfb.textContent = 'Hands-Free: ' + (VOICE_HANDSFREE ? 'ON' : 'OFF'); hfb.className = VOICE_HANDSFREE ? 'btn-ok' : 'btn-no'; }
   const bib = document.getElementById('vsBargeInBtn'); if (bib) { bib.textContent = 'Barge-In: ' + (VOICE_BARGEIN ? 'ON' : 'OFF'); bib.className = VOICE_BARGEIN ? 'btn-ok' : 'btn-no'; }
+  const neuralReady = Boolean(VOICE_CAP.neuralStt && Date.now() >= (typeof NEURAL_STT_COOL_UNTIL === 'number' ? NEURAL_STT_COOL_UNTIL : 0));
   const badge = document.getElementById('voiceCapBadge');
-  if (badge) badge.textContent = (VOICE_ENGINE === 'neural' ? 'Neural ' + VOICE_PERSONA : 'Device TTS') + ' · ' + (VOICE_CAP.neuralStt ? 'Whisper STT' : 'Browser Mic');
+  if (badge) badge.textContent = (VOICE_ENGINE === 'neural' ? 'Neural ' + VOICE_PERSONA : 'Device TTS') + ' · ' + (neuralReady ? 'Whisper STT' : 'Smart Mic');
   const sub = document.getElementById('kvSub');
-  if (sub) sub.textContent = (VOICE_ENGINE === 'neural' ? 'Neural ' + VOICE_PERSONA + ' Voice' : 'Device Indian Voice') + ' · ' + (VOICE_CAP.neuralStt ? 'Whisper Neural Hearing' : 'Smart Mic') + (VOICE_BARGEIN ? ' · Barge-In' : '');
+  if (sub) sub.textContent = (VOICE_ENGINE === 'neural' ? 'Neural ' + VOICE_PERSONA + ' Voice' : 'Device Indian Voice') + ' · ' + (neuralReady ? 'Whisper Neural Hearing' : 'Smart Mic') + (VOICE_BARGEIN ? ' · Barge-In' : '');
 }
 syncVoiceStudioUi();
 
@@ -1720,6 +1738,8 @@ async function startVadRecorder(onBlob, onStatus, onError, onLevel) {
     let stopped = false;
     let spoke = false;
     let silenceStart = 0;
+    let noiseSum = 0;
+    let noiseCount = 0;
     const startedAt = Date.now();
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const ctx = AudioCtx ? new AudioCtx() : null;
@@ -1767,18 +1787,25 @@ async function startVadRecorder(onBlob, onStatus, onError, onLevel) {
         let sum = 0;
         for (let i = 0; i < dataArr.length; i++) sum += dataArr[i] * dataArr[i];
         const rms = Math.sqrt(sum / dataArr.length);
-        if (onLevel) onLevel(Math.min(1, rms / 0.14));
-        if (rms > 0.022) {
-          if (!spoke && onStatus) onStatus('HEARING YOU...');
-          spoke = true;
-          silenceStart = 0;
-        } else if (spoke) {
-          if (!silenceStart) silenceStart = now;
-          else if (now - silenceStart > 1250) { finish(true); return; }
-        } else if (now - startedAt > 6500) {
-          finish(false);
-          if (onError) onError('NO_SPEECH');
-          return;
+        if (onLevel) onLevel(Math.min(1, rms / 0.12));
+        if (now - startedAt < 350) {
+          noiseSum += rms;
+          noiseCount++;
+        } else {
+          const floor = noiseCount ? (noiseSum / noiseCount) : 0.005;
+          const thresh = Math.max(0.011, Math.min(0.030, floor * 2.3));
+          if (rms > thresh) {
+            if (!spoke && onStatus) onStatus('HEARING YOU...');
+            spoke = true;
+            silenceStart = 0;
+          } else if (spoke) {
+            if (!silenceStart) silenceStart = now;
+            else if (now - silenceStart > 1200) { finish(true); return; }
+          } else if (now - startedAt > 8500) {
+            finish(false);
+            if (onError) onError('NO_SPEECH');
+            return;
+          }
         }
       }
       rafId = requestAnimationFrame(tick);
@@ -1805,26 +1832,49 @@ function pickBestWebTranscript(result) {
   return best;
 }
 
+let NEURAL_STT_COOL_UNTIL = 0;
+function canUseNeuralStt() {
+  return Boolean(VOICE_CAP.neuralStt && ACCESS && Date.now() >= NEURAL_STT_COOL_UNTIL);
+}
+function coolDownNeuralStt() {
+  NEURAL_STT_COOL_UNTIL = Date.now() + 180000;
+  syncVoiceStudioUi();
+}
+
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SpeechRec && !navigator.mediaDevices?.getUserMedia) { micBtn.style.display = 'none'; }
 else {
   const rec = SpeechRec ? new SpeechRec() : null;
+  let recLastInterim = '';
+  let recGotFinal = false;
   if (rec) {
     rec.interimResults = true;
     rec.maxAlternatives = 3;
-    rec.onstart = () => { micBtn.classList.add('rec'); micBtn.textContent = '...'; };
-    rec.onend = () => { micBtn.classList.remove('rec'); micBtn.textContent = 'Mic'; };
+    rec.onstart = () => { recLastInterim = ''; recGotFinal = false; micBtn.classList.add('rec'); micBtn.textContent = '...'; };
+    rec.onend = () => {
+      micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+      if (!recGotFinal && recLastInterim.trim().length >= 2) {
+        const recovered = recLastInterim.trim();
+        recLastInterim = '';
+        sendChat(recovered, true);
+        document.getElementById('msgInput').value = '';
+      }
+    };
     rec.onresult = e => {
       const res = e.results?.[e.results.length - 1];
       const t = pickBestWebTranscript(res);
-      if (t) document.getElementById('msgInput').value = t;
-      if (res?.isFinal && t) { sendChat(t, true); document.getElementById('msgInput').value = ''; }
+      if (t) { recLastInterim = t; document.getElementById('msgInput').value = t; }
+      if (res?.isFinal && t) { recGotFinal = true; recLastInterim = ''; sendChat(t, true); document.getElementById('msgInput').value = ''; }
     };
   }
+  const startChatBrowserMic = () => {
+    if (rec) { try { rec.lang = VOICE_LANG; rec.start(); return true; } catch {} }
+    return false;
+  };
   micBtn.onclick = async () => {
     unlockMobileAudio();
     stopAllSpeech();
-    if (VOICE_CAP.neuralStt && ACCESS) {
+    if (canUseNeuralStt()) {
       micBtn.classList.add('rec'); micBtn.textContent = 'REC';
       const ok = await startVadRecorder(async blob => {
         micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
@@ -1836,13 +1886,23 @@ else {
           });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.text) { sendChat(data.text, true); return; }
-        } catch {}
+          if (res.status === 503 || data.fallback) {
+            coolDownNeuralStt();
+            if (startChatBrowserMic()) { showToast('Smart Browser Mic active — boliye!'); return; }
+          }
+        } catch {
+          coolDownNeuralStt();
+          if (startChatBrowserMic()) { showToast('Smart Browser Mic active — boliye!'); return; }
+        }
         showToast('Mic retry karein', true);
-      }, null, () => { micBtn.classList.remove('rec'); micBtn.textContent = 'Mic'; });
+      }, null, () => {
+        micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+        if (startChatBrowserMic()) showToast('Smart Browser Mic active — boliye!');
+      });
       if (ok) return;
       micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
     }
-    if (rec) { try { rec.lang = VOICE_LANG; rec.start(); } catch {} }
+    startChatBrowserMic();
   };
 }
 
@@ -1918,13 +1978,71 @@ function kvSpeakAndLoop(spokenText, displayText) {
   });
 }
 
+function startBrowserKvListen(customStatus) {
+  if (!kvActive) return;
+  if (!SpeechRec) {
+    setKvState('', 'VOICE MIC NOT SUPPORTED', 'Is browser mein mic API available nahi hai. Chrome Android use karein.');
+    return;
+  }
+  try {
+    if (kvRec) { try { kvRec.abort(); } catch {} }
+    let lastInterim = '';
+    let gotFinal = false;
+    kvRec = new SpeechRec();
+    kvRec.lang = VOICE_LANG;
+    kvRec.interimResults = true;
+    kvRec.maxAlternatives = 3;
+    kvRec.onstart = () => {
+      lastInterim = '';
+      gotFinal = false;
+      setKvState('listening', customStatus || ('LISTENING (' + VOICE_LANG + ')... BOLIYE'));
+    };
+    kvRec.onerror = ev => {
+      if (!kvActive) return;
+      const code = ev?.error || '';
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setKvState('', 'MIC PERMISSION BLOCKED', 'Chrome site settings mein Microphone allow karein.');
+      } else if (code === 'no-speech') {
+        setKvState('', 'KUCH SUNAI NAHI DIYA — THODA PAAS BOLIYE YA TAP ORB');
+      } else if (code !== 'aborted') {
+        setKvState('', 'TAP ORB TO SPEAK');
+      }
+    };
+    kvRec.onresult = async e => {
+      const res = e.results?.[e.results.length - 1];
+      const spoken = pickBestWebTranscript(res);
+      if (!spoken || !kvActive) return;
+      lastInterim = spoken;
+      if (!res?.isFinal) {
+        setKvState('listening', 'HEARING...', '"' + spoken + '"');
+        return;
+      }
+      gotFinal = true;
+      lastInterim = '';
+      await handleVoiceUtterance(spoken);
+    };
+    kvRec.onend = () => {
+      if (!kvActive || gotFinal) return;
+      if (lastInterim.trim().length >= 2) {
+        const recovered = lastInterim.trim();
+        lastInterim = '';
+        gotFinal = true;
+        handleVoiceUtterance(recovered);
+      }
+    };
+    kvRec.start();
+  } catch {
+    setKvState('', 'TAP ORB TO SPEAK');
+  }
+}
+
 async function startKvListen() {
   if (!kvActive) return;
   stopAllSpeech();
   stopVadRecorder();
   if (kvRec) { try { kvRec.abort(); } catch {} }
 
-  if (VOICE_CAP.neuralStt && ACCESS) {
+  if (canUseNeuralStt()) {
     const ok = await startVadRecorder(
       async blob => {
         if (!kvActive) return;
@@ -1940,43 +2058,34 @@ async function startKvListen() {
             await handleVoiceUtterance(data.text);
             return;
           }
+          if ((res.status === 503 || data.fallback) && SpeechRec) {
+            coolDownNeuralStt();
+            startBrowserKvListen('SMART MIC ACTIVE — BOLIYE...');
+            return;
+          }
           setKvState('', 'KUCH SUNAI NAHI DIYA — TAP ORB');
         } catch {
+          if (SpeechRec) {
+            coolDownNeuralStt();
+            startBrowserKvListen('SMART MIC ACTIVE — BOLIYE...');
+            return;
+          }
           setKvState('', 'TAP ORB TO SPEAK');
         }
       },
       st => setKvState('listening', st),
-      err => setKvState('', err === 'NO_SPEECH' ? 'KUCH SUNAI NAHI DIYA — TAP ORB' : 'TAP ORB TO SPEAK'),
+      err => {
+        if (!kvActive) return;
+        if (err === 'NO_SPEECH') setKvState('', 'KUCH SUNAI NAHI DIYA — THODA PAAS BOLIYE YA TAP ORB');
+        else if (SpeechRec) startBrowserKvListen();
+        else setKvState('', 'TAP ORB TO SPEAK');
+      },
       lvl => { if (kvActive) setOrbLevel(lvl); }
     );
     if (ok) return;
   }
 
-  if (!SpeechRec) {
-    setKvState('', 'VOICE MIC NOT SUPPORTED', 'Is browser mein mic API available nahi hai. Chrome Android use karein.');
-    return;
-  }
-  try {
-    kvRec = new SpeechRec();
-    kvRec.lang = VOICE_LANG;
-    kvRec.interimResults = true;
-    kvRec.maxAlternatives = 3;
-    kvRec.onstart = () => setKvState('listening', 'LISTENING (' + VOICE_LANG + ')... BOLIYE');
-    kvRec.onerror = ev => { if (kvActive) setKvState('', ev?.error === 'no-speech' ? 'KUCH SUNAI NAHI DIYA — TAP ORB' : 'TAP ORB TO SPEAK'); };
-    kvRec.onresult = async e => {
-      const res = e.results?.[e.results.length - 1];
-      const spoken = pickBestWebTranscript(res);
-      if (!spoken || !kvActive) return;
-      if (!res?.isFinal) {
-        setKvState('listening', 'HEARING...', '"' + spoken + '"');
-        return;
-      }
-      await handleVoiceUtterance(spoken);
-    };
-    kvRec.start();
-  } catch {
-    setKvState('', 'TAP ORB TO SPEAK');
-  }
+  startBrowserKvListen();
 }
 
 document.getElementById('kristiVoiceBtn').onclick = () => {
@@ -2011,6 +2120,16 @@ renderChat();
 refresh();
 loadVoiceConfig();
 setInterval(refresh, 10000);
+try {
+  const launchMode = new URLSearchParams(location.search).get('mode');
+  if (launchMode === 'voice') {
+    kvActive = true;
+    kvModal.classList.remove('hidden');
+    setKvState('', 'TAP ORB TO SPEAK', 'Kristi Live Voice ready! Orb par tap karein aur boliye.');
+  } else if (launchMode === 'briefing' && ACCESS) {
+    setTimeout(() => document.getElementById('briefMeBtn')?.click(), 600);
+  }
+} catch {}
 </script>
 </body>
 </html>`
