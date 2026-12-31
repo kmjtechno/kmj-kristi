@@ -95,7 +95,11 @@ export function dashboard(queue,current=()=>null) {
       const pick=p=>p.find(v=>!maleRe.test(v.name)&&femRe.test(v.name))||p.find(v=>!maleRe.test(v.name))||null
       const voice=pick(exact)||pick(fam)||exact[0]||fam.find(v=>v.localService)||fam[0]
       if(!voice){document.getElementById('feedback').textContent='No local voice available for this language.';return}
-      const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=0.98;u.pitch=1.08;speech.cancel();speech.speak(u)
+      let spoken=String(text||'')
+      spoken=lang==='hi'
+        ?spoken.replace(/\\bkmj\\s*[-_]?\\s*techno\\b/gi,'के एम जे टेक्नो').replace(/\\bkmj(?=[-_\\s]|$)/gi,'के एम जे').replace(/\\bkristi\\b/gi,'क्रिस्टी')
+        :spoken.replace(/\\bkmj\\s*[-_]?\\s*techno\\b/gi,'K M J Techno').replace(/\\bkmj(?=[-_\\s]|$)/gi,'K M J')
+      const u=new SpeechSynthesisUtterance(spoken);u.voice=voice;u.lang=voice.lang;u.rate=0.94;u.pitch=1.05;speech.cancel();speech.speak(u)
     }
     document.getElementById('hi').onclick=()=>last?.lang==='hi'?speak('hi',last.text):speak('hi','${done} काम पूरे हुए। ${blocked} कामों पर ध्यान देना है।')
     document.getElementById('en').onclick=()=>last?.lang==='en'?speak('en',last.text):speak('en','${done} completed. ${blocked} need attention.')

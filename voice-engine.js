@@ -7,7 +7,7 @@ const PHRASE_REPLACEMENTS = [
   // Wake words & brand ASR mishearings
   [/\b(?:christy|crispy|kristy|krishti|krishna\s+ai|kristie|kirsty)\b/gi, 'kristi'],
   [/क्रिस्टी\s*एआई|क्रिस्टी/g, 'kristi'],
-  [/केएमजे\s*टेक्नो|के\s*एम\s*जे\s*टेक्नो|\bk\s*m\s*j\s*techno\b/gi, 'kmjtechno'],
+  [/केएमजे\s*टेक्नो|के\s*एम\s*जे\s*टेक्नो|केजे\s*टेक्नो|के\s*जे\s*टेक्नो|\b(?:k\s*m\s*j|k\s*j|c\s*m\s*j)\s*techno\b|\bkjtechno\b/gi, 'kmjtechno'],
   [/केएमजे|के\s*एम\s*जे/g, 'kmj'],
   [/कोड\s*ब्रिज|कोडब्रिज|\bcode\s+bridge\b/gi, 'codebridge'],
   [/ओमनी\s*डेस्क|ओमनीडेस्क|\bomni\s+desk\b/gi, 'omnidesk'],
@@ -144,31 +144,69 @@ export function selectIndianFemaleVoice(voices = [], text = '', preferredLang = 
   return { voice, lang: voice?.lang ? norm(voice) === 'hi-in' ? 'hi-IN' : (norm(voice) === 'en-in' ? 'en-IN' : targetLang) : targetLang }
 }
 
-export function prepareForSpeech(rawText, { maxChars = 420 } = {}) {
+export function prepareForSpeech(rawText, { maxChars = 420, preferredLang = '' } = {}) {
   let s = String(rawText ?? '')
   if (!s.trim()) return { speechText: '', chunks: [], lang: 'en-IN' }
 
+  const detectedLang = preferredLang === 'hi-IN' ? 'hi-IN' : detectSpeechLang(s)
+  const isHi = detectedLang === 'hi-IN'
+
   // 1. Make URLs human-speakable instead of spelling https://...
-  s = s.replace(/https?:\/\/([a-z0-9.-]+)(?:\/[^\s)]*)?/gi, (_, host) => host.replace(/\./g, ' dot '))
+  s = s.replace(/https?:\/\/([a-z0-9.-]+)(?:\/[^\s)]*)?/gi, (_, host) => host.replace(/\./g, isHi ? ' डॉट ' : ' dot '))
   // 2. Strip markdown formatting, code fences, bullet symbols, arrows, commit hashes & UUIDs
   s = s.replace(/```[\s\S]*?```/g, ' code snippet ')
   s = s.replace(/`([^`]+)`/g, '$1')
   s = s.replace(/\b[a-f0-9]{12,40}\b/gi, '')
   s = s.replace(/[•*#_~>|[\]{}]/g, ' ')
   s = s.replace(/[·→←✅❌🚀⚡🛡️🧠💬]/g, ', ')
-  // 3. Expand technical acronyms & units for crisp Indian pronunciation
-  s = s.replace(/\bKMJ\b/g, 'K M J')
-    .replace(/\bSEO\b/g, 'S E O')
-    .replace(/\bGEO\b/g, 'G E O')
-    .replace(/\bSSL\b/g, 'S S L')
-    .replace(/\bCPU\b/g, 'C P U')
-    .replace(/\bAPI\b/g, 'A P I')
-    .replace(/\bVPS\b/g, 'V P S')
-    .replace(/\bCI\b/g, 'C I')
-    .replace(/\bPR\b/g, 'P R')
-    .replace(/\b(\d+)\s*ms\b/gi, '$1 milliseconds')
-    .replace(/(\d+)\s*%/g, '$1 percent')
-    .replace(/\b(\d+)\s*\/\s*100\b/g, '$1 out of 100')
+  // 3. Expand KMJ brand names, technical acronyms & units for crisp Indian pronunciation (never "KJ Techno")
+  if (isHi) {
+    s = s.replace(/\bkmj\s*[-_]?\s*techno\b/gi, 'के एम जे टेक्नो')
+      .replace(/\bkmj\s*[-_]?\s*elite\b/gi, 'के एम जे एलीट')
+      .replace(/\bkmj(?=[-_ \s]|$)/gi, 'के एम जे')
+      .replace(/\bkristi\b/gi, 'क्रिस्टी')
+      .replace(/\bcode\s*[-_]?\s*bridge\b/gi, 'कोड ब्रिज')
+      .replace(/\bomni\s*[-_]?\s*desk\b/gi, 'ओमनी डेस्क')
+      .replace(/\bcine\s*[-_]?\s*core\b/gi, 'सिने कोर')
+      .replace(/\bcloud\s*[-_]?\s*os\b/gi, 'क्लाउड ओ एस')
+      .replace(/\bmodel\s*[-_]?\s*fabric\b/gi, 'मॉडल फैब्रिक')
+      .replace(/\bSEO\b/g, 'एस ई ओ')
+      .replace(/\bGEO\b/g, 'जी ई ओ')
+      .replace(/\bSSL\b/g, 'एस एस एल')
+      .replace(/\bCPU\b/g, 'सी पी यू')
+      .replace(/\bRAM\b/g, 'रैम')
+      .replace(/\bAPI\b/g, 'ए पी आई')
+      .replace(/\bVPS\b/g, 'वी पी एस')
+      .replace(/\bPWA\b/g, 'पी डब्ल्यू ए')
+      .replace(/\bCI\b/g, 'सी आई')
+      .replace(/\bPR\b/g, 'पी आर')
+      .replace(/\bAI\b/g, 'ए आई')
+      .replace(/\bdot\s+com\b/gi, 'डॉट कॉम')
+      .replace(/\b(\d+)\s*ms\b/gi, '$1 मिलीसेकंड')
+      .replace(/(\d+)\s*%/g, '$1 प्रतिशत')
+      .replace(/\b(\d+)\s*\/\s*100\b/g, '$1 में से 100')
+  } else {
+    s = s.replace(/\bkmj\s*[-_]?\s*techno\b/gi, 'K M J Techno')
+      .replace(/\bkmj\s*[-_]?\s*elite\b/gi, 'K M J Elite')
+      .replace(/\bkmj(?=[-_ \s]|$)/gi, 'K M J')
+      .replace(/\bcode\s*[-_]?\s*bridge\b/gi, 'Code Bridge')
+      .replace(/\bomni\s*[-_]?\s*desk\b/gi, 'Omni Desk')
+      .replace(/\bcine\s*[-_]?\s*core\b/gi, 'Cine Core')
+      .replace(/\bcloud\s*[-_]?\s*os\b/gi, 'Cloud O S')
+      .replace(/\bmodel\s*[-_]?\s*fabric\b/gi, 'Model Fabric')
+      .replace(/\bSEO\b/g, 'S E O')
+      .replace(/\bGEO\b/g, 'G E O')
+      .replace(/\bSSL\b/g, 'S S L')
+      .replace(/\bCPU\b/g, 'C P U')
+      .replace(/\bAPI\b/g, 'A P I')
+      .replace(/\bVPS\b/g, 'V P S')
+      .replace(/\bCI\b/g, 'C I')
+      .replace(/\bPR\b/g, 'P R')
+      .replace(/\b(\d+)\s*ms\b/gi, '$1 milliseconds')
+      .replace(/(\d+)\s*%/g, '$1 percent')
+      .replace(/\b(\d+)\s*\/\s*100\b/g, '$1 out of 100')
+  }
+  s = s.replace(/([a-zA-Z0-9])[-_]+([a-zA-Z0-9])/g, '$1 $2')
 
   // 4. Clean whitespace and split into natural sentence chunks (<=160 chars each)
   const rawSentences = s

@@ -15,6 +15,8 @@ test('v4.3 voice-engine: normalizes Devanagari, ASR mishearings, and wake-words 
   assert.equal(normalizeSpokenText('क्रिस्टी, सर्वर स्टेटस बताओ'), 'server status batao')
   assert.equal(normalizeSpokenText('Hey Christy dev fleet'), 'dev fleet')
   assert.equal(normalizeSpokenText('केएमजे इकोसिस्टम स्टेटस'), 'kmj ecosystem status')
+  assert.equal(normalizeSpokenText('केजे टेक्नो स्टेटस बताओ'), 'kmjtechno status batao')
+  assert.equal(normalizeSpokenText('kj techno status'), 'kmjtechno status')
   assert.equal(normalizeSpokenText('याद रखो डिप्लॉय हमेशा रात को करना है'), 'yaad rakho डिप्लॉय हमेशा रात को करना है')
   assert.equal(normalizeSpokenText('नया प्रोजेक्ट बनाओ kmj-voice-bot'), 'naya project banao kmj-voice-bot')
 
@@ -30,12 +32,17 @@ test('v4.3 voice-engine: prepareForSpeech cleans URLs/markdown/hashes, expands a
   assert.equal(out.lang, 'en-IN')
   assert.match(out.speechText, /K M J/)
   assert.match(out.speechText, /S E O 95 out of 100/)
-  assert.match(out.speechText, /kristi dot kmjtechno dot com/)
+  assert.match(out.speechText, /kristi dot K M J Techno dot com/)
   assert.match(out.speechText, /42 milliseconds/)
   assert.match(out.speechText, /50 percent/)
   assert.equal(/https?:\/\//.test(out.speechText), false)
   assert.equal(/58d8389b133ed8ba/.test(out.speechText), false)
   assert.ok(out.chunks.every(c => c.length <= 160))
+
+  const hiOut = prepareForSpeech('नमस्ते! kmjtechno और KMJ-elite बिल्कुल ठीक हैं।', { preferredLang: 'hi-IN' })
+  assert.equal(hiOut.lang, 'hi-IN')
+  assert.match(hiOut.speechText, /के एम जे टेक्नो/)
+  assert.match(hiOut.speechText, /के एम जे एलीट/)
 
   assert.equal(detectSpeechLang('नमस्ते, आपका सर्वर बिल्कुल ठीक चल रहा है।'), 'hi-IN')
   assert.equal(detectSpeechLang('Namaste! Aapka server bilkul theek chal raha hai.'), 'en-IN')

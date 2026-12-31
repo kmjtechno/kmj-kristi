@@ -1107,7 +1107,7 @@ function showToast(msg, isErr) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
-async function sendChat(q) {
+async function sendChat(q, fromVoice = false) {
   if (!q.trim()) return;
   const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
   addMsg(q, 'me');
@@ -1118,7 +1118,7 @@ async function sendChat(q) {
   log.appendChild(typing);
   window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   try {
-    const r = await api('/api/chat', { text: q, history: recentHistory });
+    const r = await api('/api/chat', { text: q, history: recentHistory, fromVoice: Boolean(fromVoice || VOICE_OUT) });
     typing.remove();
     const out = r.reply || r.text || r.message || r.error || 'No response received.';
     addMsg(out, r.error ? 'err' : '');
@@ -1314,17 +1314,47 @@ if ('speechSynthesis' in window) {
   window.speechSynthesis.onvoiceschanged = loadTtsVoices;
 }
 
-function cleanSpeechText(raw) {
+function cleanSpeechText(raw, targetLang = 'hi-IN') {
   let s = String(raw || '');
-  s = s.replace(/https?:\\/\\/([a-z0-9.-]+)(?:\\/[^\\s)]*)?/gi, (_, h) => h.replace(/\\./g, ' dot '));
+  const isHi = targetLang === 'hi-IN';
+  s = s.replace(/https?:\\/\\/([a-z0-9.-]+)(?:\\/[^\\s)]*)?/gi, (_, h) => h.replace(/\\./g, isHi ? ' डॉट ' : ' dot '));
   s = s.replace(/\\x60\\x60\\x60[\\s\\S]*?\\x60\\x60\\x60/g, ' code snippet ').replace(/\\x60([^\\x60]+)\\x60/g, '$1');
   s = s.replace(/\\b[a-f0-9]{12,40}\\b/gi, '');
   s = s.replace(/[•*#_~>|[\\]{}]/g, ' ').replace(/[·→←✅❌🚀⚡🛡️🧠💬]/g, ', ');
-  s = s.replace(/\\bKMJ\\b/g, 'K M J').replace(/\\bSEO\\b/g, 'S E O').replace(/\\bGEO\\b/g, 'G E O')
-       .replace(/\\bSSL\\b/g, 'S S L').replace(/\\bCPU\\b/g, 'C P U').replace(/\\bAPI\\b/g, 'A P I')
-       .replace(/\\bVPS\\b/g, 'V P S').replace(/\\bCI\\b/g, 'C I').replace(/\\bPR\\b/g, 'P R')
-       .replace(/\\b(\\d+)\\s*ms\\b/gi, '$1 milliseconds').replace(/(\\d+)\\s*%/g, '$1 percent')
-       .replace(/\\b(\\d+)\\s*\\/\\s*100\\b/g, '$1 out of 100');
+  if (isHi) {
+    s = s.replace(/\\bkmj\\s*[-_]?\\s*techno\\b/gi, 'के एम जे टेक्नो')
+         .replace(/\\bkmj\\s*[-_]?\\s*elite\\b/gi, 'के एम जे एलीट')
+         .replace(/\\bkmj(?=[-_\\s]|$)/gi, 'के एम जे')
+         .replace(/\\bkristi\\b/gi, 'क्रिस्टी')
+         .replace(/\\bcode\\s*[-_]?\\s*bridge\\b/gi, 'कोड ब्रिज')
+         .replace(/\\bomni\\s*[-_]?\\s*desk\\b/gi, 'ओमनी डेस्क')
+         .replace(/\\bcine\\s*[-_]?\\s*core\\b/gi, 'सिने कोर')
+         .replace(/\\bcloud\\s*[-_]?\\s*os\\b/gi, 'क्लाउड ओ एस')
+         .replace(/\\bmodel\\s*[-_]?\\s*fabric\\b/gi, 'मॉडल फैब्रिक')
+         .replace(/\\bSEO\\b/g, 'एस ई ओ').replace(/\\bGEO\\b/g, 'जी ई ओ')
+         .replace(/\\bSSL\\b/g, 'एस एस एल').replace(/\\bCPU\\b/g, 'सी पी यू')
+         .replace(/\\bRAM\\b/g, 'रैम').replace(/\\bAPI\\b/g, 'ए पी आई')
+         .replace(/\\bVPS\\b/g, 'वी पी एस').replace(/\\bPWA\\b/g, 'पी डब्ल्यू ए')
+         .replace(/\\bCI\\b/g, 'सी आई').replace(/\\bPR\\b/g, 'पी आर')
+         .replace(/\\bAI\\b/g, 'ए आई').replace(/\\bdot\\s+com\\b/gi, 'डॉट कॉम')
+         .replace(/\\b(\\d+)\\s*ms\\b/gi, '$1 मिलीसेकंड').replace(/(\\d+)\\s*%/g, '$1 प्रतिशत')
+         .replace(/\\b(\\d+)\\s*\\/\\s*100\\b/g, '$1 में से 100');
+  } else {
+    s = s.replace(/\\bkmj\\s*[-_]?\\s*techno\\b/gi, 'K M J Techno')
+         .replace(/\\bkmj\\s*[-_]?\\s*elite\\b/gi, 'K M J Elite')
+         .replace(/\\bkmj(?=[-_\\s]|$)/gi, 'K M J')
+         .replace(/\\bcode\\s*[-_]?\\s*bridge\\b/gi, 'Code Bridge')
+         .replace(/\\bomni\\s*[-_]?\\s*desk\\b/gi, 'Omni Desk')
+         .replace(/\\bcine\\s*[-_]?\\s*core\\b/gi, 'Cine Core')
+         .replace(/\\bcloud\\s*[-_]?\\s*os\\b/gi, 'Cloud O S')
+         .replace(/\\bmodel\\s*[-_]?\\s*fabric\\b/gi, 'Model Fabric')
+         .replace(/\\bSEO\\b/g, 'S E O').replace(/\\bGEO\\b/g, 'G E O')
+         .replace(/\\bSSL\\b/g, 'S S L').replace(/\\bCPU\\b/g, 'C P U').replace(/\\bAPI\\b/g, 'A P I')
+         .replace(/\\bVPS\\b/g, 'V P S').replace(/\\bCI\\b/g, 'C I').replace(/\\bPR\\b/g, 'P R')
+         .replace(/\\b(\\d+)\\s*ms\\b/gi, '$1 milliseconds').replace(/(\\d+)\\s*%/g, '$1 percent')
+         .replace(/\\b(\\d+)\\s*\\/\\s*100\\b/g, '$1 out of 100');
+  }
+  s = s.replace(/([a-zA-Z0-9])[-_]+([a-zA-Z0-9])/g, '$1 $2');
   const sents = s.split(/(?<=[.!?।])\\s+|\\n+/).map(p => p.replace(/\\s+/g, ' ').replace(/^[,;:\\s-]+|[,;:\\s-]+$/g, '').trim()).filter(Boolean);
   const chunks = [];
   let total = 0;
@@ -1355,8 +1385,8 @@ function pickBestIndianVoice(text) {
   const lat = (String(text || '').match(/[A-Za-z]/g) || []).length;
   const targetLang = (dev >= 3 || VOICE_LANG === 'hi-IN' || dev > lat) ? 'hi-IN' : 'en-IN';
   const norm = v => (v.lang || '').toLowerCase().replace('_', '-');
-  const maleRe = /\\b(male|man|boy|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|rehaan|dev|aaditya|amit|raj|david|mark|george|daniel|alex|fred|aaron)\\b/i;
-  const femRe = /\\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|aashi|female|woman)\\b|google\\s*(हिन्दी|hindi|english\\s*\\(india\\))/i;
+  const maleRe = /\\b(male|man|boy|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|rehaan|dev|aaditya|amit|raj|david|mark|george|daniel|alex|fred|aaron)\\b|-x-(hid|hie|end|ene)-/i;
+  const femRe = /\\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|aashi|female|woman)\\b|-x-(hia|hic|hif|ena|enc)-|google\\s*(हिन्दी|hindi|english\\s*\\(india\\))/i;
   const qualRe = /natural|neural|online|google|microsoft/i;
   const exact = voices.filter(v => norm(v) === targetLang.toLowerCase());
   const anyIndian = voices.filter(v => norm(v) === 'en-in' || norm(v) === 'hi-in');
@@ -1381,9 +1411,9 @@ function pickBestIndianVoice(text) {
 function speakClean(text, onDone) {
   if (!('speechSynthesis' in window)) { if (onDone) onDone(); return; }
   window.speechSynthesis.cancel();
-  const chunks = cleanSpeechText(text);
+  const { voice, lang } = pickBestIndianVoice(text);
+  const chunks = cleanSpeechText(text, lang);
   if (!chunks.length) { if (onDone) onDone(); return; }
-  const { voice, lang } = pickBestIndianVoice(chunks.join(' '));
   let idx = 0;
   const next = () => {
     if (idx >= chunks.length) { if (onDone) onDone(); return; }
