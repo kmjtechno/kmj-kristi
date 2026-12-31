@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeSpokenText, pickBestTranscript, prepareForSpeech, detectSpeechLang } from './voice-engine.js'
+import { normalizeSpokenText, pickBestTranscript, prepareForSpeech, detectSpeechLang, selectIndianFemaleVoice } from './voice-engine.js'
 import { tryJarvisInstantAction } from './jarvis-core.js'
 import { Missions } from './core.js'
 import { ApprovalGate } from './governance.js'
@@ -39,6 +39,23 @@ test('v4.3 voice-engine: prepareForSpeech cleans URLs/markdown/hashes, expands a
 
   assert.equal(detectSpeechLang('नमस्ते, आपका सर्वर बिल्कुल ठीक चल रहा है।'), 'hi-IN')
   assert.equal(detectSpeechLang('Namaste! Aapka server bilkul theek chal raha hai.'), 'en-IN')
+})
+
+test('v4.3 voice-engine: selectIndianFemaleVoice excludes Indian male voices and picks Indian female voices', () => {
+  const voices = [
+    { name: 'Microsoft Prabhat Online (Natural) - English (India)', lang: 'en-IN' },
+    { name: 'Microsoft Ravi - English (India)', lang: 'en-IN' },
+    { name: 'Microsoft Neerja Online (Natural) - English (India)', lang: 'en-IN' },
+    { name: 'Microsoft Madhur Online (Natural) - Hindi (India)', lang: 'hi-IN' },
+    { name: 'Microsoft Swara Online (Natural) - Hindi (India)', lang: 'hi-IN' },
+  ]
+  const enPick = selectIndianFemaleVoice(voices, 'Namaste! Server bilkul healthy hai.')
+  assert.equal(enPick.voice?.name, 'Microsoft Neerja Online (Natural) - English (India)')
+  assert.equal(enPick.lang, 'en-IN')
+
+  const hiPick = selectIndianFemaleVoice(voices, 'नमस्ते, आपका सर्वर ठीक चल रहा है।')
+  assert.equal(hiPick.voice?.name, 'Microsoft Swara Online (Natural) - Hindi (India)')
+  assert.equal(hiPick.lang, 'hi-IN')
 })
 
 test('v4.3 voice-engine: Devanagari & wake-word spoken commands trigger 0-token instant actions and mobile UI has voice lang toggle', async () => {

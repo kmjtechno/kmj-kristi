@@ -86,9 +86,16 @@ export function dashboard(queue,current=()=>null) {
       }catch{if(request===sequence)reply.textContent='Could not read mission state.'}
     }
     function speak(lang,text){
-      const voice=speech?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith(lang))
+      const all=speech?.getVoices()||[]
+      const target=lang==='hi'?'hi-in':'en-in'
+      const maleRe=/\\b(male|man|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|david|mark|daniel)\\b/i
+      const femRe=/\\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|female)\\b/i
+      const exact=all.filter(v=>(v.lang||'').toLowerCase().replace('_','-')===target)
+      const fam=all.filter(v=>(v.lang||'').toLowerCase().startsWith(lang))
+      const pick=p=>p.find(v=>!maleRe.test(v.name)&&femRe.test(v.name))||p.find(v=>!maleRe.test(v.name))||null
+      const voice=pick(exact)||pick(fam)||exact[0]||fam.find(v=>v.localService)||fam[0]
       if(!voice){document.getElementById('feedback').textContent='No local voice available for this language.';return}
-      const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;speech.cancel();speech.speak(u)
+      const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=0.98;u.pitch=1.08;speech.cancel();speech.speak(u)
     }
     document.getElementById('hi').onclick=()=>last?.lang==='hi'?speak('hi',last.text):speak('hi','${done} काम पूरे हुए। ${blocked} कामों पर ध्यान देना है।')
     document.getElementById('en').onclick=()=>last?.lang==='en'?speak('en',last.text):speak('en','${done} completed. ${blocked} need attention.')

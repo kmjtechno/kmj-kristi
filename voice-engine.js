@@ -110,6 +110,40 @@ export function detectSpeechLang(text) {
   return devChars > latinChars ? 'hi-IN' : 'en-IN'
 }
 
+const MALE_VOICE_RE = /\b(male|man|boy|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|rehaan|dev|aaditya|amit|raj|david|mark|george|daniel|alex|fred|aaron)\b/i
+const INDIAN_FEMALE_VOICE_RE = /\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|aashi|female|woman)\b|google\s*(हिन्दी|hindi|english\s*\(india\))/i
+
+export function selectIndianFemaleVoice(voices = [], text = '', preferredLang = '') {
+  const list = Array.isArray(voices) ? voices : []
+  const detected = detectSpeechLang(text)
+  const targetLang = preferredLang === 'hi-IN' ? 'hi-IN' : detected
+  const norm = v => String(v?.lang || '').toLowerCase().replace('_', '-')
+  const isMale = v => MALE_VOICE_RE.test(String(v?.name || ''))
+  const isFemaleName = v => INDIAN_FEMALE_VOICE_RE.test(String(v?.name || ''))
+  const isQuality = v => /natural|neural|online|google|microsoft/i.test(String(v?.name || ''))
+
+  const exactIndian = list.filter(v => norm(v) === targetLang.toLowerCase())
+  const anyIndian = list.filter(v => norm(v) === 'en-in' || norm(v) === 'hi-in')
+  const langFamily = list.filter(v => norm(v).startsWith(targetLang.slice(0, 2).toLowerCase()))
+
+  const pickFrom = pool =>
+    pool.find(v => !isMale(v) && isFemaleName(v) && isQuality(v))
+    || pool.find(v => !isMale(v) && isFemaleName(v))
+    || pool.find(v => !isMale(v) && isQuality(v))
+    || pool.find(v => !isMale(v))
+    || null
+
+  const voice = pickFrom(exactIndian)
+    || pickFrom(anyIndian)
+    || pickFrom(langFamily)
+    || list.find(v => !isMale(v) && /female|woman|zira|samantha|aria|jenny|ava|emma/i.test(String(v?.name || '')))
+    || exactIndian[0]
+    || anyIndian[0]
+    || null
+
+  return { voice, lang: voice?.lang ? norm(voice) === 'hi-in' ? 'hi-IN' : (norm(voice) === 'en-in' ? 'en-IN' : targetLang) : targetLang }
+}
+
 export function prepareForSpeech(rawText, { maxChars = 420 } = {}) {
   let s = String(rawText ?? '')
   if (!s.trim()) return { speechText: '', chunks: [], lang: 'en-IN' }

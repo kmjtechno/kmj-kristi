@@ -696,10 +696,7 @@ ttsBtn.onclick = () => { VOICE_OUT = !VOICE_OUT; localStorage.setItem('kristi_tt
 function speakText(text) {
   if (!VOICE_OUT || !('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).slice(0, 300));
-    u.lang = 'hi-IN';
-    window.speechSynthesis.speak(u);
+    speakClean(text);
   } catch {}
 }
 
@@ -1352,13 +1349,29 @@ function pickBestIndianVoice(text) {
   const voices = loadTtsVoices();
   const dev = (String(text || '').match(/[\\u0900-\\u097F]/g) || []).length;
   const lat = (String(text || '').match(/[A-Za-z]/g) || []).length;
-  const targetLang = dev > lat ? 'hi-IN' : 'en-IN';
-  const match = voices.filter(v => (v.lang || '').toLowerCase().replace('_', '-') === targetLang.toLowerCase());
-  const pick = match.find(v => /google|microsoft|neural|natural|swara|neerja|heera/i.test(v.name))
-    || match[0]
-    || voices.find(v => (v.lang || '').toLowerCase().startsWith(targetLang.slice(0, 2)))
+  const targetLang = (VOICE_LANG === 'hi-IN' || dev > lat) ? 'hi-IN' : 'en-IN';
+  const norm = v => (v.lang || '').toLowerCase().replace('_', '-');
+  const maleRe = /\\b(male|man|boy|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|rehaan|dev|aaditya|amit|raj|david|mark|george|daniel|alex|fred|aaron)\\b/i;
+  const femRe = /\\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|aashi|female|woman)\\b|google\\s*(हिन्दी|hindi|english\\s*\\(india\\))/i;
+  const qualRe = /natural|neural|online|google|microsoft/i;
+  const exact = voices.filter(v => norm(v) === targetLang.toLowerCase());
+  const anyIndian = voices.filter(v => norm(v) === 'en-in' || norm(v) === 'hi-in');
+  const fam = voices.filter(v => norm(v).startsWith(targetLang.slice(0, 2)));
+  const pickFrom = pool =>
+    pool.find(v => !maleRe.test(v.name) && femRe.test(v.name) && qualRe.test(v.name))
+    || pool.find(v => !maleRe.test(v.name) && femRe.test(v.name))
+    || pool.find(v => !maleRe.test(v.name) && qualRe.test(v.name))
+    || pool.find(v => !maleRe.test(v.name))
     || null;
-  return { voice: pick, lang: targetLang };
+  const pick = pickFrom(exact)
+    || pickFrom(anyIndian)
+    || pickFrom(fam)
+    || voices.find(v => !maleRe.test(v.name) && /female|woman|zira|samantha|aria|jenny|ava|emma/i.test(v.name))
+    || exact[0]
+    || anyIndian[0]
+    || null;
+  const resolvedLang = pick?.lang ? (norm(pick) === 'hi-in' ? 'hi-IN' : (norm(pick) === 'en-in' ? 'en-IN' : targetLang)) : targetLang;
+  return { voice: pick, lang: resolvedLang };
 }
 
 function speakClean(text, onDone) {
@@ -1373,8 +1386,8 @@ function speakClean(text, onDone) {
     const u = new SpeechSynthesisUtterance(chunks[idx++]);
     u.lang = lang;
     if (voice) u.voice = voice;
-    u.rate = 0.96;
-    u.pitch = 1.04;
+    u.rate = 0.98;
+    u.pitch = 1.08;
     u.onend = next;
     u.onerror = () => { if (onDone) onDone(true); };
     window.speechSynthesis.speak(u);
