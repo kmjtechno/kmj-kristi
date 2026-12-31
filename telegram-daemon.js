@@ -154,10 +154,12 @@ if (import.meta.main) {
       }
       const body = await res.json().catch(() => ({}))
       const models = Array.isArray(body?.data) ? body.data : []
+      const poolReady = Number(body?.modelfabric?.ready_models ?? body?.modelfabric?.admitted_models ?? 0)
       lastModelFabricHealth = {
         ok: true,
         status: res.status,
-        readyModels: models.length,
+        readyModels: poolReady > models.length ? poolReady : models.length,
+        gatewayAliases: models.length,
         authAlerts: Number(body?.modelfabric?.auth_alerts || 0),
         expiringTokens: Number(body?.modelfabric?.expiring_tokens || 0),
         checkedAt: Date.now(),

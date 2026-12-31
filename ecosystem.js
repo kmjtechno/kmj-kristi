@@ -84,12 +84,20 @@ export class EcosystemCoordinator {
         }
       }
       if (p.id === 'kmj-mail-engine') {
+        const me = svcMap.get('kmj-mail-engine.service') || svcMap.get('kmj-mail-engine')
         const pf = svcMap.get('postfix.service') || svcMap.get('postfix')
         const lane = laneMap.get(p.id)
-        const up = pf ? Boolean(pf.active) : Boolean(lane?.operational ?? true)
-        const detail = pf
-          ? `postfix=${pf.state}${lane ? ` · lane ${lane.connectionStatus}` : ''}`
-          : (lane ? `CodeBridge lane ${lane.connectionStatus}` : 'Host service standby')
+        const primarySvc = me || pf
+        const laneUp = Boolean(lane?.operational) || lane?.connectionStatus === 'READY'
+        const up = me ? Boolean(me.active) : (pf ? Boolean(pf.active) : (lane ? laneUp : true))
+        const cleanLaneStatus = lane && /json parse/i.test(String(lane.connectionStatus || ''))
+          ? 'PROBE_RETRY'
+          : lane?.connectionStatus
+        const detail = me
+          ? `mail-engine=${me.state}${pf ? ` · postfix=${pf.state}` : ''}${cleanLaneStatus ? ` · lane ${cleanLaneStatus}` : ''}`
+          : pf
+            ? `postfix=${pf.state}${cleanLaneStatus ? ` · lane ${cleanLaneStatus}` : ''}`
+            : (cleanLaneStatus ? `CodeBridge lane ${cleanLaneStatus}` : 'Host service standby')
         return { ...p, status: up ? 'online' : 'degraded', httpStatus: null, latencyMs: null, detail }
       }
       const lane = laneMap.get(p.id)
