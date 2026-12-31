@@ -1,6 +1,11 @@
 # Kristi AI · KMJ TECHNO
 
-Private single-owner autonomous AI Chief of Staff, Neural Voice OS & installable Mobile App (PWA), **v5.4**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5 + Vector RRF, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget** with a single unified `MODELFABRIC_API_KEY`, and official **locked KMJ TECHNO branding**.
+Private single-owner autonomous AI Chief of Staff, Neural Voice OS & installable Mobile App (PWA), **v5.6**. Node.js 24 ESM, **zero npm dependencies** (`node:sqlite` WAL + FTS5 + Vector RRF, `node:crypto`, `node:http`, `node:tls`), strict **$0/month free-cloud AI budget** with a single unified `MODELFABRIC_API_KEY`, and official **locked KMJ TECHNO branding**.
+
+## v5.5 – v5.6 Security Hardening, ModelFabric v3 & Ecosystem Voice OS
+
+- **Security Hardening & Payload Integrity (`governance.js`, `mobile-app.js`, `telegram-daemon.js`)**: `pending_approvals` persists bounded `payload_json` and verifies `sha256` integrity against `payload_hash` on `approve()` (`PAYLOAD_INTEGRITY_MISMATCH` on tamper) so Tier-C actions receive complete verified payloads. Mobile PWA enforces `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `Permissions-Policy`, strict `/api/*` `Origin` `403`, per-IP sliding-window `401` → `429` brute-force protection, and `watchdogRunning` re-entrancy locking.
+- **Live ModelFabric v3 & Ecosystem Voice Commands (`jarvis-core.js`, `ecosystem.js`, `mobile-app.js`, `telegram-daemon.js`)**: 0-token Hinglish instant commands for live ModelFabric v3 health (`modelfabric status`, `ai models batao`, `token alerts`) and real CodeBridge fleet-backed `ecosystem status` (including `https://kmjtechno.com/api/v5/connect-status`), clean `spokenReply` on LLM planner responses, proactive auth/expiring-token push alerts, and 1-tap `ModelFabric` & `Ecosystem` mobile chips.
 
 ## v5.2 – v5.4 Neural Voice OS & Realtime Mobile UX
 

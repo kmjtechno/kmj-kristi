@@ -284,8 +284,21 @@ export async function collectLiveBriefing({
   }
 }
 
-export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, growth = null, alerts = [], platformUrl = process.env.KMJ_PLATFORM_URL || 'https://kmjtechno.com', platformToken = process.env.KRISTI_PLATFORM_TOKEN || '', fetchImpl = fetch }) {
+export async function executeTierATool(toolName, args = {}, { queue, gate, memory, remote, hostVitals, probeSite = probePublicSite, probeServices = probeSystemdServices, probeSsl = probeSslCert, growth = null, alerts = [], modelFabricHealth = null, probeModelFabricHealth = null, platformUrl = process.env.KMJ_PLATFORM_URL || 'https://kmjtechno.com', platformToken = process.env.KRISTI_PLATFORM_TOKEN || '', fetchImpl = fetch }) {
   const name = String(toolName || '').toLowerCase()
+  if (name === 'modelfabric.health') {
+    let mf = typeof probeModelFabricHealth === 'function' ? await probeModelFabricHealth().catch(() => null) : null
+    if (!mf && typeof modelFabricHealth === 'function') mf = modelFabricHealth()
+    if (!mf) return 'ModelFabric v3 health telemetry abhi standby par hai (MODELFABRIC_API_KEY check karein).'
+    if (!mf.ok) {
+      return `Alert: ModelFabric v3 unreachable ya auth issue (HTTP ${mf.status || 0}${mf.authAlerts ? `, ${mf.authAlerts} auth alert` : ''}).`
+    }
+    const warnParts = []
+    if (mf.authAlerts > 0) warnParts.push(`${mf.authAlerts} auth alert(s)`)
+    if (mf.expiringTokens > 0) warnParts.push(`${mf.expiringTokens} expiring token(s)`)
+    const warnText = warnParts.length ? ` · Warning: ${warnParts.join(', ')}` : ' · Sab tokens healthy hain'
+    return `ModelFabric v3 healthy hai — ${mf.readyModels} ready models (HTTP ${mf.status || 200})${warnText}.`
+  }
   if (name === 'platform.business') {
     if (!platformToken) {
       return 'Main Platform ADR-009 business bridge standby par hai (KRISTI_PLATFORM_TOKEN configure nahi hai).'
@@ -418,8 +431,15 @@ export async function tryJarvisInstantAction(rawText, deps) {
 
   // 1g. Full KMJ Ecosystem live status: "ecosystem status", "sab projects", "kmj ecosystem"
   if (/^(?:(?:kmj\s+)?ecosystem(?:\s+status|\s+check|\s+batao)?|sab\s+projects?(?:\s+ka\s+status)?|all\s+projects?)$/i.test(low) && deps.ecosystem) {
-    const snap = await deps.ecosystem.scan({ remote: deps.remote || null })
+    const fleetOverview = typeof deps.fetchFleetOverview === 'function' ? await deps.fetchFleetOverview().catch(() => null) : null
+    const snap = await deps.ecosystem.scan({ remote: deps.remote || null, fleetOverview, services: deps.services || null })
     return { route: 'kristi_ecosystem', reply: deps.ecosystem.formatBrief(snap) }
+  }
+
+  // 1g2. Live ModelFabric v3 Health & Token Alerts (0 LLM tokens): "modelfabric status", "ai models batao", "token alerts"
+  if (/^(?:model\s*fabric(?:\s+v3)?(?:\s+status|\s+health|\s+check|\s+batao)?|ai\s+(?:models?|health|status)(?:\s+batao|\s+check)?|models?\s+kitne\s+hain|token\s+(?:alerts?|expiry|status)(?:\s+check|\s+batao)?)$/i.test(low)) {
+    const reply = await executeTierATool('modelfabric.health', {}, deps)
+    return { route: 'kristi_modelfabric_health', reply }
   }
 
   // 1h. 24x7 Dev Fleet & CI Self-Heal status (0 LLM tokens)

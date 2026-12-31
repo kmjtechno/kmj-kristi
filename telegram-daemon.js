@@ -32,6 +32,7 @@ export function registerDefaultTools(registry) {
     { name: 'site.health', tier: 'A', description: 'Probe live HTTPS status and response latency of kmjtechno.com', keywords: 'website site kmjtechno ping live up down latency' },
     { name: 'ssl.health', tier: 'A', description: 'Check live TLS SSL certificate expiry days for kmjtechno.com and kristi.kmjtechno.com', keywords: 'ssl cert certificate tls expiry valid https' },
     { name: 'services.health', tier: 'A', description: 'Check read-only systemd health of nginx, postgresql, and kmj-kristi-jarvis', keywords: 'services systemd nginx postgres postgresql daemon health' },
+    { name: 'modelfabric.health', tier: 'A', description: 'Check live ModelFabric v3 ready model count, auth alerts, and expiring token warnings', keywords: 'modelfabric ai models health token expiry alerts' },
     { name: 'fleet.status', tier: 'A', description: 'Read CodeBridge fleet online status and queue counts', keywords: 'fleet devices pc online queue status' },
     { name: 'platform.business', tier: 'A', description: 'Read Main Platform revenue, orders, and license counts', keywords: 'vyapar kamai revenue orders licenses business' },
     { name: 'code.worktree_fix', tier: 'B', description: 'Create isolated git worktree fix and run tests', keywords: 'bug fix code patch test pr worktree' },
@@ -253,6 +254,14 @@ if (import.meta.main) {
           urgency: top.severity === 'critical' ? 'high' : 'normal',
         }).catch(() => {})
       }
+      if (lastModelFabricHealth && (lastModelFabricHealth.authAlerts > 0 || lastModelFabricHealth.expiringTokens > 0) && heartbeat.mutedUntil() <= Date.now()) {
+        const mfEval = heartbeat.evaluate({ source: 'watchdog', checkName: 'modelfabric_auth', entity: 'modelfabric', severity: 'P1' })
+        if (mfEval.notify) {
+          const mfMsg = `ModelFabric v3: ${lastModelFabricHealth.authAlerts} auth alert(s), ${lastModelFabricHealth.expiringTokens} expiring token(s).`
+          dream.recordEvent('modelfabric_auth_alert', lastModelFabricHealth, 'watchdog')
+          await webPush.sendAll({ title: 'Kristi ModelFabric Alert', body: mfMsg, url: '/', urgency: 'high' }).catch(() => {})
+        }
+      }
     }
     const due = briefingScheduler.dueSlot()
     if (due && heartbeat.mutedUntil() <= Date.now()) {
@@ -326,6 +335,8 @@ if (import.meta.main) {
       supreme,
       mcpBridge: mcpRead,
       modelFabricHealth: () => lastModelFabricHealth,
+      probeModelFabricHealth,
+      fetchFleetOverview,
       aiKey: cfg.aiKey,
       aiEndpoint: cfg.aiEndpoint,
     })

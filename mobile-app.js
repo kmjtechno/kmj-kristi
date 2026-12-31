@@ -349,6 +349,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
     <div class="chips">
       <button class="btn-chip" data-q="briefing">Briefing</button>
+      <button class="btn-chip" data-q="modelfabric status">ModelFabric</button>
+      <button class="btn-chip" data-q="ecosystem status">Ecosystem</button>
       <button class="btn-chip" data-q="seo check">SEO &amp; GEO</button>
       <button class="btn-chip" data-q="marketing draft KMJ TECHNO Cloud & AI Suite">Marketing</button>
       <button class="btn-chip" data-q="server health">Server</button>
@@ -820,7 +822,7 @@ async function refresh() {
     document.getElementById('kDone').textContent = s.jobs.filter(j => j.state === 'done').length;
     document.getElementById('kPend').textContent = s.approvals.length;
     document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Online';
-    document.getElementById('kAi').textContent = s.modelFabric?.ok ? ('MF (' + (s.modelFabric.readyModels || 0) + ')') : (s.aiReady ? 'Cloud' : 'Local');
+    document.getElementById('kAi').textContent = s.modelFabric?.ok ? ('MF (' + (s.modelFabric.readyModels || 0) + (((s.modelFabric.authAlerts || 0) + (s.modelFabric.expiringTokens || 0)) > 0 ? '!' : '') + ')') : (s.aiReady ? 'Cloud' : 'Local');
     if (s.host) {
       document.getElementById('vHost').textContent = s.host.hostname || 'KMJ-elite';
       document.getElementById('vLoad').textContent = String(s.host.load1m);
@@ -2235,7 +2237,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
@@ -2783,7 +2785,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [] }
+          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview }
           const instant = await tryJarvisInstantAction(body.text, kristiDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'instant', route: instant.route, reply: instant.reply, spokenReply: buildSpokenReply(instant.reply, instant.route) })
