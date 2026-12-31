@@ -1,7 +1,7 @@
 // Zero-dependency installable Full-Control Mobile App (PWA) for Kristi (KMJ Main Platform Theme).
 // 4-Tab Native Mobile UI: Chat + Voice Mic/TTS + Persistent History, Control Center + Live Vitals, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
 import { createServer } from 'node:http'
-import { timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -226,6 +226,7 @@ nav.tabs button.active::after{content:'';position:absolute;top:0;left:22%;right:
 nav.tabs button span.ic{font-size:18px;line-height:1}
 .pill-cnt{background:var(--red);color:#fff;border-radius:999px;padding:0 5px;font-size:10px;margin-left:2px}
 .hidden{display:none !important}
+body.locked header,body.locked nav.tabs,body.locked .composer,body.locked section.stack,body.locked .kv-modal{display:none !important}
 .stack{display:flex;flex-direction:column;gap:10px}
 section.stack{animation:tabEnter .26s cubic-bezier(.2,.8,.2,1)}
 @keyframes tabEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
@@ -755,7 +756,8 @@ const hdrs = () => ({ 'Content-Type': 'application/json', 'Authorization': 'Bear
 async function api(path, body) {
   const res = await fetch(path, body ? { method: 'POST', headers: hdrs(), body: JSON.stringify(body) } : { headers: hdrs() });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { document.getElementById('authCard').classList.remove('hidden'); throw Error('AUTH'); }
+  if (res.status === 401) { document.body.classList.add('locked'); document.getElementById('authCard').classList.remove('hidden'); throw Error('AUTH'); }
+  document.body.classList.remove('locked');
   document.getElementById('authCard').classList.add('hidden');
   if (!res.ok) throw Error(data.error || ('HTTP ' + res.status));
   return data;
@@ -1196,7 +1198,14 @@ async function sendChat(q, fromVoice = false) {
   }
 }
 
-document.getElementById('authForm').onsubmit = e => { e.preventDefault(); ACCESS = document.getElementById('tokInput').value.trim(); localStorage.setItem('kristi_token', ACCESS); showToast('Kristi unlocked'); refresh(); };
+document.getElementById('authForm').onsubmit = async e => {
+  e.preventDefault();
+  ACCESS = document.getElementById('tokInput').value.trim();
+  localStorage.setItem('kristi_token', ACCESS);
+  try { await fetch('/api/auth/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: ACCESS }) }); } catch {}
+  showToast('Kristi unlocked');
+  refresh();
+};
 document.getElementById('chatForm').onsubmit = e => { e.preventDefault(); const f = document.getElementById('msgInput'); sendChat(f.value); f.value = ''; };
 document.getElementById('syncBtn').onclick = () => { refresh(); showToast('Synced'); };
 document.getElementById('muteBtn').onclick = async () => {
@@ -1208,12 +1217,15 @@ document.getElementById('muteBtn').onclick = async () => {
   } catch(e){ showToast(e.message, true); }
 };
 document.getElementById('checkUpdBtn').onclick = () => checkAppUpdate(true);
-document.getElementById('lockBtn').onclick = () => {
+document.getElementById('lockBtn').onclick = async () => {
   ACCESS = '';
   localStorage.removeItem('kristi_token');
   document.getElementById('tokInput').value = '';
+  document.body.classList.add('locked');
   document.getElementById('authCard').classList.remove('hidden');
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
   showToast('App locked');
+  location.reload();
 };
 document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
 
@@ -2237,13 +2249,106 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+const LOCKED_GATE_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#12151f">
+<title>Kristi AI · Private Super Admin Only · KMJ TECHNO</title>
+<style>
+:root{--bg:#0d1018;--card:#151a27;--line:rgba(255,255,255,.09);--ink:#f4f6fb;--mute:#9aa4bd;--red:#e13242;--red2:#b91c2b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 20% 0%,rgba(225,50,66,.16),transparent 45%),var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.gate{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px 22px;box-shadow:0 24px 60px rgba(0,0,0,.5);text-align:center}
+.gate img{width:64px;height:64px;border-radius:16px;margin-bottom:12px;border:1px solid var(--line)}
+.pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:rgba(225,50,66,.16);color:#fca5a5;border:1px solid rgba(225,50,66,.4);margin-bottom:10px}
+h1{margin:0 0 8px;font-size:21px;font-weight:800}
+p{margin:0 0 18px;font-size:13.5px;line-height:1.5;color:var(--mute)}
+.btn-admin{display:block;width:100%;padding:12px 16px;border-radius:12px;background:linear-gradient(145deg,var(--red),var(--red2));color:#fff;font-weight:700;font-size:14px;text-decoration:none;border:0;cursor:pointer}
+details{margin-top:16px;text-align:left;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-size:12.5px;color:var(--mute);font-weight:600;list-style:none;text-align:center}
+form{display:flex;gap:8px;margin-top:12px}
+input{flex:1;background:#0e121c;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:10px 12px;font-size:13.5px}
+button.unlock{background:#232b40;color:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer}
+#err{margin-top:10px;font-size:12px;color:#fca5a5;text-align:center;min-height:16px}
+</style>
+</head>
+<body>
+<main class="gate">
+  <img src="/icon-192.png" alt="KMJ TECHNO">
+  <div><span class="pill">Super Admin Restricted</span></div>
+  <h1>Kristi AI Private Console</h1>
+  <p>Public access is disabled. All Kristi AI controls, approvals, and ecosystem operations are restricted to KMJ TECHNO Super Admin.</p>
+  <a class="btn-admin" href="https://kmjtechno.com/operator/kristi">Open Super Admin Portal</a>
+  <details>
+    <summary>Owner Mobile PWA Unlock</summary>
+    <form id="gateForm">
+      <input id="gateTok" type="password" autocomplete="current-password" placeholder="Owner Access Key" required>
+      <button class="unlock" type="submit">Unlock</button>
+    </form>
+    <div id="err"></div>
+  </details>
+</main>
+<script>
+document.getElementById('gateForm').onsubmit = async e => {
+  e.preventDefault();
+  const tok = document.getElementById('gateTok').value.trim();
+  const err = document.getElementById('err');
+  err.textContent = '';
+  try {
+    const r = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: tok }),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      err.textContent = d.error === 'RATE_LIMITED' ? 'Too many attempts. Try later.' : 'Invalid Super Admin key.';
+      return;
+    }
+    try { localStorage.setItem('kristi_token', tok); } catch {}
+    location.replace('/');
+  } catch {
+    err.textContent = 'Connection failed.';
+  }
+};
+</script>
+</body>
+</html>`
+
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, strictAdminGate = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
   const authFails = new Map()
   const AUTH_WINDOW_MS = 5 * 60000
   const AUTH_MAX_FAILS = 10
+  const SESSION_COOKIE_NAME = 'kristi_owner_session'
+  const sessionCookieSig = createHmac('sha256', String(appToken)).update('kristi-owner-session-v1').digest('hex')
+
+  const getCookieValue = (req, name) => {
+    const raw = String(req.headers.cookie || '')
+    for (const part of raw.split(';')) {
+      const idx = part.indexOf('=')
+      if (idx > 0 && part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim())
+    }
+    return ''
+  }
+  const hasValidAuth = req => {
+    const bearer = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+    if (bearer && safeEqualToken(bearer, appToken)) return true
+    const cookieSig = getCookieValue(req, SESSION_COOKIE_NAME)
+    return Boolean(cookieSig && safeEqualToken(cookieSig, sessionCookieSig))
+  }
+  const isPublicExternalHost = req => {
+    if (strictAdminGate === true || process.env.KRISTI_STRICT_ADMIN_GATE === '1') return true
+    if (strictAdminGate === false) return false
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase()
+    const host = rawHost.replace(/:\d+$/, '')
+    return Boolean(host && host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]')
+  }
 
   const getClientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim()
   const isRateLimited = ip => {
@@ -2275,13 +2380,44 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=()')
 
+    if (req.method === 'POST' && url.pathname === '/api/auth/session') {
+      if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+        sendJson(res, 403, { error: 'FORBIDDEN_ORIGIN' }); return
+      }
+      const clientIp = getClientIp(req)
+      if (isRateLimited(clientIp)) {
+        sendJson(res, 429, { error: 'RATE_LIMITED' }); return
+      }
+      const body = await readJson(req, 4096).catch(() => ({}))
+      const tok = String(body?.token || req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+      if (!safeEqualToken(tok, appToken)) {
+        recordAuthFail(clientIp)
+        sendJson(res, 401, { error: 'UNAUTHORIZED' }); return
+      }
+      authFails.delete(clientIp)
+      const isHttps = String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https'
+      const cookie = `${SESSION_COOKIE_NAME}=${sessionCookieSig}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000${isHttps ? '; Secure' : ''}`
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': cookie })
+      res.end(JSON.stringify({ ok: true, superAdminPortal: 'https://kmjtechno.com/operator/kristi' }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+      const isHttps = String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https'
+      const cookie = `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${isHttps ? '; Secure' : ''}`
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': cookie })
+      res.end(JSON.stringify({ ok: true }))
+      return
+    }
+
     if (req.method === 'GET' && url.pathname === '/') {
+      const locked = isPublicExternalHost(req) && !hasValidAuth(req)
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'no-store, private',
+        'X-Robots-Tag': 'noindex, nofollow, noarchive',
         'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'",
       })
-      res.end(APP_HTML); return
+      res.end(locked ? LOCKED_GATE_HTML : APP_HTML); return
     }
     if (req.method === 'GET' && url.pathname === '/manifest.json') {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-store' })
@@ -2313,7 +2449,9 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       return
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/robots.txt') {
-      const body = 'User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /a2a/\nAllow: /.well-known/agent-card.json\nAllow: /llms.txt\n'
+      const body = isPublicExternalHost(req)
+        ? 'User-agent: *\nDisallow: /\n'
+        : 'User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /a2a/\nAllow: /.well-known/agent-card.json\nAllow: /llms.txt\n'
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Content-Length': Buffer.byteLength(body) })
       res.end(req.method === 'HEAD' ? undefined : body)
       return
@@ -2404,8 +2542,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       if (isRateLimited(clientIp)) {
         sendJson(res, 429, { error: 'RATE_LIMITED' }); return
       }
-      const auth = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
-      if (!safeEqualToken(auth, appToken)) {
+      if (!hasValidAuth(req)) {
         recordAuthFail(clientIp)
         sendJson(res, 401, { error: 'UNAUTHORIZED' }); return
       }
