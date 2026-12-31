@@ -311,13 +311,14 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     <div class="orb-ring"></div>
     <div class="orb-ring r2"></div>
     <div class="orb-ring r3"></div>
-    <div class="orb-core"><img src="/icon-192.png" alt="KMJ"><span>KRISTI AI</span></div>
+    <div class="orb-core" id="kvOrbCore"><img src="/icon-192.png" alt="KMJ"><span>KRISTI AI</span></div>
   </div>
-  <div class="kv-text" id="kvText">Tap the orb or speak: "Briefing", "KMJTechno status", "SEO check", "Server health", "Yaad rakho..."</div>
-  <div class="btn-row" style="width:100%;max-width:340px">
+  <div class="kv-text" id="kvText">Tap the orb or speak: "Briefing", "KMJTechno status", "SEO check", "Ruko", "Dobara bolo"</div>
+  <div class="btn-row" style="width:100%;max-width:360px">
     <button class="btn-ok" id="kvListenBtn">Speak Now</button>
-    <button class="btn-warn" id="kvStopBtn" style="flex:0.7">Stop</button>
-    <button class="btn-no" id="kvCloseBtn" style="flex:0.7">Exit</button>
+    <button class="btn-no" id="kvReplayBtn" style="flex:0.65" title="Replay last reply">Replay</button>
+    <button class="btn-warn" id="kvStopBtn" style="flex:0.6">Stop</button>
+    <button class="btn-no" id="kvCloseBtn" style="flex:0.55">Exit</button>
   </div>
 </div>
 
@@ -1458,8 +1459,86 @@ let VOICE_BARGEIN = localStorage.getItem('kristi_voice_bargein') !== '0';
 let VOICE_CAP = { neuralTts: true, neuralStt: false, sttProvider: 'browser-fallback', ttsProvider: 'edge-neural' };
 let ACTIVE_AUDIO = null;
 let ACTIVE_AUDIO_URL = null;
-let TTS_ABORT = null;
+let SHARED_AUDIO = null;
+let AUDIO_UNLOCKED = false;
+let TTS_GEN = 0;
+let TTS_ABORTS = [];
 let ACTIVE_VAD_STOP = null;
+let LAST_SPOKEN_REPLY = '';
+let LAST_DISPLAY_REPLY = '';
+const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function getSharedAudio() {
+  if (!SHARED_AUDIO && typeof Audio !== 'undefined') {
+    SHARED_AUDIO = new Audio();
+    SHARED_AUDIO.playsInline = true;
+    SHARED_AUDIO.preload = 'auto';
+  }
+  return SHARED_AUDIO;
+}
+
+function unlockMobileAudio() {
+  if (AUDIO_UNLOCKED) return;
+  try {
+    const a = getSharedAudio();
+    if (!a) return;
+    a.muted = true;
+    a.src = SILENT_WAV_URI;
+    const p = a.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => { a.pause(); a.muted = false; AUDIO_UNLOCKED = true; }).catch(() => { a.muted = false; });
+    } else {
+      a.muted = false;
+      AUDIO_UNLOCKED = true;
+    }
+  } catch {}
+}
+
+function splitNeuralTtsChunks(raw) {
+  const s = String(raw || '').replace(/\\s+/g, ' ').trim();
+  if (!s) return [];
+  if (s.length <= 155) return [s];
+  const parts = s.split(/(?<=[.!?।])\\s+/).map(p => p.trim()).filter(Boolean);
+  const chunks = [];
+  let cur = '';
+  for (const p of parts) {
+    if (cur && (cur.length + p.length + 1) > 155) {
+      chunks.push(cur);
+      cur = p;
+    } else {
+      cur = cur ? (cur + ' ' + p) : p;
+    }
+    if (chunks.length >= 3) break;
+  }
+  if (cur && chunks.length < 4) chunks.push(cur.slice(0, 180));
+  return chunks.length ? chunks : [s.slice(0, 180)];
+}
+
+function matchLocalVoiceShortcut(spoken) {
+  const norm = String(spoken || '').toLowerCase().replace(/[^a-z\\u0900-\\u097f\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+  if (!norm) return null;
+  if (/^(stop|chup|chup raho|ruko|band karo|quiet|shant|bas karo|चुप|चुप रहो|रुको|बंद करो)$/.test(norm)) {
+    return { action: 'stop' };
+  }
+  if (/^(repeat|dobara bolo|dobara|phir se bolo|fir se bolo|ek baar aur|say again|दोबारा बोलो|फिर से बोलो)$/.test(norm)) {
+    return { action: 'repeat' };
+  }
+  return null;
+}
+
+function setOrbLevel(level) {
+  const core = document.getElementById('kvOrbCore');
+  if (!core) return;
+  if (!level || level <= 0.02) {
+    core.style.transform = '';
+    core.style.boxShadow = '';
+    return;
+  }
+  const scale = (1.05 + Math.min(1, level) * 0.24).toFixed(3);
+  const glow = Math.round(52 + Math.min(1, level) * 44);
+  core.style.transform = 'scale(' + scale + ')';
+  core.style.boxShadow = '0 0 ' + glow + 'px rgba(225,50,66,.95),inset 0 2px 14px rgba(255,255,255,.45)';
+}
 
 function syncVoiceStudioUi() {
   const eng = document.getElementById('vsEngineSel'); if (eng) eng.value = VOICE_ENGINE;
@@ -1493,6 +1572,7 @@ document.getElementById('vsAutoSpeakBtn')?.addEventListener('click', () => { VOI
 document.getElementById('vsHandsFreeBtn')?.addEventListener('click', () => { VOICE_HANDSFREE = !VOICE_HANDSFREE; localStorage.setItem('kristi_voice_handsfree', VOICE_HANDSFREE ? '1' : '0'); syncVoiceStudioUi(); });
 document.getElementById('vsBargeInBtn')?.addEventListener('click', () => { VOICE_BARGEIN = !VOICE_BARGEIN; localStorage.setItem('kristi_voice_bargein', VOICE_BARGEIN ? '1' : '0'); syncVoiceStudioUi(); });
 document.getElementById('vsTestVoiceBtn')?.addEventListener('click', () => {
+  unlockMobileAudio();
   const sample = VOICE_PERSONA === 'neerja' || VOICE_PERSONA === 'neerja_expressive'
     ? 'Namaste! I am Kristi, your KMJ TECHNO neural voice assistant. All systems are healthy.'
     : 'नमस्ते! मैं क्रिस्टी हूँ, के एम जे टेक्नो की न्यूरल ए आई असिस्टेंट। सब सिस्टम बिल्कुल ठीक चल रहे हैं।';
@@ -1500,10 +1580,11 @@ document.getElementById('vsTestVoiceBtn')?.addEventListener('click', () => {
 });
 
 function stopAllSpeech() {
-  try { TTS_ABORT?.abort(); } catch {}
-  TTS_ABORT = null;
+  TTS_GEN++;
+  for (const c of TTS_ABORTS) { try { c.abort(); } catch {} }
+  TTS_ABORTS = [];
   if (ACTIVE_AUDIO) {
-    try { ACTIVE_AUDIO.pause(); ACTIVE_AUDIO.src = ''; } catch {}
+    try { ACTIVE_AUDIO.onended = null; ACTIVE_AUDIO.onerror = null; ACTIVE_AUDIO.pause(); } catch {}
     ACTIVE_AUDIO = null;
   }
   if (ACTIVE_AUDIO_URL) {
@@ -1534,41 +1615,88 @@ function speakBrowserFallback(text, onDone) {
   next();
 }
 
+async function fetchNeuralTtsBlob(chunkText, gen) {
+  const ctrl = new AbortController();
+  TTS_ABORTS.push(ctrl);
+  const res = await fetch('/api/voice/tts', {
+    method: 'POST',
+    headers: hdrs(),
+    body: JSON.stringify({ text: chunkText, persona: VOICE_PERSONA, lang: VOICE_LANG, rate: VOICE_SPEED }),
+    signal: ctrl.signal,
+  });
+  if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
+  if (!res.ok || !(res.headers.get('content-type') || '').includes('audio/')) return null;
+  const blob = await res.blob();
+  if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
+  return blob;
+}
+
+function playAudioBlob(blob, gen) {
+  return new Promise((resolve, reject) => {
+    if (gen !== TTS_GEN) { resolve(false); return; }
+    const url = URL.createObjectURL(blob);
+    if (ACTIVE_AUDIO_URL) { try { URL.revokeObjectURL(ACTIVE_AUDIO_URL); } catch {} }
+    ACTIVE_AUDIO_URL = url;
+    const audio = getSharedAudio() || new Audio();
+    ACTIVE_AUDIO = audio;
+    audio.muted = false;
+    audio.src = url;
+    audio.onended = () => {
+      if (ACTIVE_AUDIO_URL === url) { try { URL.revokeObjectURL(url); } catch {} ACTIVE_AUDIO_URL = null; }
+      if (ACTIVE_AUDIO === audio) ACTIVE_AUDIO = null;
+      resolve(true);
+    };
+    audio.onerror = () => {
+      if (ACTIVE_AUDIO_URL === url) { try { URL.revokeObjectURL(url); } catch {} ACTIVE_AUDIO_URL = null; }
+      if (ACTIVE_AUDIO === audio) ACTIVE_AUDIO = null;
+      reject(new Error('AUDIO_PLAY_ERROR'));
+    };
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(err => reject(err));
+    }
+  });
+}
+
 async function speakClean(text, onDone) {
   stopAllSpeech();
   const raw = String(text || '').trim();
   if (!raw) { if (onDone) onDone(); return; }
+  const gen = TTS_GEN;
   if (VOICE_ENGINE === 'neural' && ACCESS) {
-    const ctrl = new AbortController();
-    TTS_ABORT = ctrl;
+    const chunks = splitNeuralTtsChunks(raw);
     try {
-      const res = await fetch('/api/voice/tts', {
-        method: 'POST',
-        headers: hdrs(),
-        body: JSON.stringify({ text: raw, persona: VOICE_PERSONA, lang: VOICE_LANG, rate: VOICE_SPEED }),
-        signal: ctrl.signal,
-      });
-      if (ctrl.signal.aborted) return;
-      if (res.ok && (res.headers.get('content-type') || '').includes('audio/')) {
-        const blob = await res.blob();
-        if (ctrl.signal.aborted) return;
-        const url = URL.createObjectURL(blob);
-        ACTIVE_AUDIO_URL = url;
-        const audio = new Audio(url);
-        ACTIVE_AUDIO = audio;
-        audio.onended = () => { stopAllSpeech(); if (onDone) onDone(); };
-        audio.onerror = () => { stopAllSpeech(); speakBrowserFallback(raw, onDone); };
-        await audio.play();
+      let nextPromise = fetchNeuralTtsBlob(chunks[0], gen);
+      let playedAny = false;
+      for (let i = 0; i < chunks.length; i++) {
+        if (gen !== TTS_GEN) return;
+        const blob = await nextPromise;
+        if (gen !== TTS_GEN) return;
+        if (!blob) {
+          if (i === 0) break;
+          continue;
+        }
+        nextPromise = (i + 1 < chunks.length) ? fetchNeuralTtsBlob(chunks[i + 1], gen).catch(() => null) : null;
+        await playAudioBlob(blob, gen);
+        playedAny = true;
+      }
+      if (gen === TTS_GEN) {
+        if (playedAny) {
+          if (onDone) onDone();
+          return;
+        }
+      } else {
         return;
       }
     } catch (err) {
-      if (err?.name === 'AbortError' || ctrl.signal.aborted) return;
+      if (gen !== TTS_GEN || err?.name === 'AbortError') return;
     }
   }
-  speakBrowserFallback(raw, onDone);
+  if (gen === TTS_GEN) speakBrowserFallback(raw, onDone);
 }
 
 function stopVadRecorder() {
+  setOrbLevel(0);
   if (ACTIVE_VAD_STOP) {
     const fn = ACTIVE_VAD_STOP;
     ACTIVE_VAD_STOP = null;
@@ -1576,7 +1704,7 @@ function stopVadRecorder() {
   }
 }
 
-async function startVadRecorder(onBlob, onStatus, onError) {
+async function startVadRecorder(onBlob, onStatus, onError, onLevel) {
   stopVadRecorder();
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
     if (onError) onError('NO_MEDIA_RECORDER');
@@ -1605,6 +1733,7 @@ async function startVadRecorder(onBlob, onStatus, onError) {
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
+      if (onLevel) onLevel(0);
       try { stream.getTracks().forEach(t => t.stop()); } catch {}
       try { ctx?.close(); } catch {}
     };
@@ -1638,6 +1767,7 @@ async function startVadRecorder(onBlob, onStatus, onError) {
         let sum = 0;
         for (let i = 0; i < dataArr.length; i++) sum += dataArr[i] * dataArr[i];
         const rms = Math.sqrt(sum / dataArr.length);
+        if (onLevel) onLevel(Math.min(1, rms / 0.14));
         if (rms > 0.022) {
           if (!spoke && onStatus) onStatus('HEARING YOU...');
           spoke = true;
@@ -1692,6 +1822,7 @@ else {
     };
   }
   micBtn.onclick = async () => {
+    unlockMobileAudio();
     stopAllSpeech();
     if (VOICE_CAP.neuralStt && ACCESS) {
       micBtn.classList.add('rec'); micBtn.textContent = 'REC';
@@ -1716,11 +1847,14 @@ else {
 }
 
 document.getElementById('briefMeBtn').onclick = async () => {
+  unlockMobileAudio();
   showToast('Fetching live briefing...');
   try {
     const b = await api('/api/briefing');
     addMsg(b.summary, '');
-    speakClean(b.spokenReply || b.summary);
+    LAST_SPOKEN_REPLY = b.spokenReply || b.summary;
+    LAST_DISPLAY_REPLY = b.summary;
+    speakClean(LAST_SPOKEN_REPLY);
     refresh();
   } catch (e) { if (e.message !== 'AUTH') showToast(e.message, true); }
 };
@@ -1734,12 +1868,29 @@ let kvRec = null;
 function setKvState(mode, label, text) {
   kvModal.classList.remove('listening', 'thinking', 'speaking');
   if (mode) kvModal.classList.add(mode);
+  if (mode !== 'listening') setOrbLevel(0);
   if (label) kvStatus.textContent = label;
   if (text !== undefined) kvText.textContent = text;
 }
 
 async function handleVoiceUtterance(spoken) {
   if (!spoken || !kvActive) return;
+  const shortcut = matchLocalVoiceShortcut(spoken);
+  if (shortcut) {
+    if (shortcut.action === 'stop') {
+      stopAllSpeech();
+      setKvState('', 'PAUSED — TAP ORB TO SPEAK', 'Theek hai, main ruk gayi. Jab bolna ho orb par tap karein.');
+      return;
+    }
+    if (shortcut.action === 'repeat') {
+      if (LAST_SPOKEN_REPLY) {
+        kvSpeakAndLoop(LAST_SPOKEN_REPLY, LAST_DISPLAY_REPLY || LAST_SPOKEN_REPLY);
+      } else {
+        setKvState('', 'TAP ORB TO SPEAK', 'Abhi tak koi pichla jawab nahi hai.');
+      }
+      return;
+    }
+  }
   setKvState('thinking', 'KRISTI AI THINKING...', '"' + spoken + '"');
   const recentHistory = loadHistory().slice(-4).map(m => ({ role: m.cls === 'me' ? 'owner' : 'assistant', text: m.text }));
   addMsg(spoken, 'me');
@@ -1747,6 +1898,8 @@ async function handleVoiceUtterance(spoken) {
     const r = await api('/api/chat', { text: spoken, history: recentHistory, fromVoice: true });
     const out = r.reply || r.text || r.message || 'Done.';
     const toSpeak = r.spokenReply || out;
+    LAST_SPOKEN_REPLY = toSpeak;
+    LAST_DISPLAY_REPLY = out;
     addMsg(out, '');
     refresh();
     kvSpeakAndLoop(toSpeak, out);
@@ -1761,7 +1914,7 @@ function kvSpeakAndLoop(spokenText, displayText) {
   speakClean(spokenText, err => {
     if (!kvActive) return;
     if (err || !VOICE_HANDSFREE) { setKvState('', 'TAP ORB TO SPEAK'); return; }
-    setTimeout(() => { if (kvActive && !ACTIVE_AUDIO && !window.speechSynthesis?.speaking) startKvListen(); }, 350);
+    setTimeout(() => { if (kvActive && !ACTIVE_AUDIO && !window.speechSynthesis?.speaking) startKvListen(); }, 450);
   });
 }
 
@@ -1793,7 +1946,8 @@ async function startKvListen() {
         }
       },
       st => setKvState('listening', st),
-      err => setKvState('', err === 'NO_SPEECH' ? 'KUCH SUNAI NAHI DIYA — TAP ORB' : 'TAP ORB TO SPEAK')
+      err => setKvState('', err === 'NO_SPEECH' ? 'KUCH SUNAI NAHI DIYA — TAP ORB' : 'TAP ORB TO SPEAK'),
+      lvl => { if (kvActive) setOrbLevel(lvl); }
     );
     if (ok) return;
   }
@@ -1826,12 +1980,19 @@ async function startKvListen() {
 }
 
 document.getElementById('kristiVoiceBtn').onclick = () => {
+  unlockMobileAudio();
   kvActive = true;
   kvModal.classList.remove('hidden');
   loadVoiceConfig().finally(() => startKvListen());
 };
-document.getElementById('kvOrbBtn').onclick = () => { if (kvActive) startKvListen(); };
-document.getElementById('kvListenBtn').onclick = () => { if (kvActive) startKvListen(); };
+document.getElementById('kvOrbBtn').onclick = () => { unlockMobileAudio(); if (kvActive) startKvListen(); };
+document.getElementById('kvListenBtn').onclick = () => { unlockMobileAudio(); if (kvActive) startKvListen(); };
+document.getElementById('kvReplayBtn')?.addEventListener('click', () => {
+  unlockMobileAudio();
+  if (!kvActive) return;
+  if (LAST_SPOKEN_REPLY) kvSpeakAndLoop(LAST_SPOKEN_REPLY, LAST_DISPLAY_REPLY || LAST_SPOKEN_REPLY);
+  else showToast('Abhi koi pichla reply nahi hai');
+});
 document.getElementById('kvStopBtn')?.addEventListener('click', () => {
   stopAllSpeech();
   stopVadRecorder();

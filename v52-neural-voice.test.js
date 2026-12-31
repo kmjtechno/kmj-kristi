@@ -180,7 +180,7 @@ test('v5.2 mobile-app: serves authenticated /api/voice/config, /api/voice/tts, /
       assert.equal(stt.ok, true)
       assert.equal(stt.normalized, 'kmjtechno status batao')
 
-      // Verify Voice Studio UI controls and zero legacy branding in HTML
+      // Verify Voice Studio UI controls, v5.3 Realtime Voice UX helpers, and zero legacy branding in HTML
       const html = await (await fetch(`${base}/`)).text()
       assert.match(html, /vsEngineSel/)
       assert.match(html, /vsPersonaSel/)
@@ -189,6 +189,12 @@ test('v5.2 mobile-app: serves authenticated /api/voice/config, /api/voice/tts, /
       assert.match(html, /vsBargeInBtn/)
       assert.match(html, /vsTestVoiceBtn/)
       assert.match(html, /kvStopBtn/)
+      assert.match(html, /kvReplayBtn/)
+      assert.match(html, /kvOrbCore/)
+      assert.match(html, /unlockMobileAudio/)
+      assert.match(html, /splitNeuralTtsChunks/)
+      assert.match(html, /matchLocalVoiceShortcut/)
+      assert.match(html, /setOrbLevel/)
       assert.equal(/jarvis/i.test(html), false)
     } finally {
       await new Promise(resolve => server.close(resolve))
