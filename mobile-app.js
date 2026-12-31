@@ -1288,13 +1288,13 @@ document.getElementById('mailQueueForm').onsubmit = async e => {
 // Hinglish Voice Intelligence: Smart Indian Voice Picker, Clean Chunked TTS & Live Interim STT
 const micBtn = document.getElementById('micBtn');
 const kvLangSel = document.getElementById('kvLangSel');
-let VOICE_LANG = localStorage.getItem('kristi_voice_lang') || 'en-IN';
+let VOICE_LANG = localStorage.getItem('kristi_voice_lang') || 'hi-IN';
 if (kvLangSel) {
   kvLangSel.value = VOICE_LANG;
   kvLangSel.onchange = () => {
-    VOICE_LANG = kvLangSel.value || 'en-IN';
+    VOICE_LANG = kvLangSel.value || 'hi-IN';
     localStorage.setItem('kristi_voice_lang', VOICE_LANG);
-    showToast('Voice language: ' + (VOICE_LANG === 'hi-IN' ? 'Shuddh Hindi' : 'Hinglish / India English'));
+    showToast('Voice language: ' + (VOICE_LANG === 'hi-IN' ? 'Hindi / Hinglish (India Best)' : 'India English'));
   };
 }
 
@@ -1349,7 +1349,7 @@ function pickBestIndianVoice(text) {
   const voices = loadTtsVoices();
   const dev = (String(text || '').match(/[\\u0900-\\u097F]/g) || []).length;
   const lat = (String(text || '').match(/[A-Za-z]/g) || []).length;
-  const targetLang = (VOICE_LANG === 'hi-IN' || dev > lat) ? 'hi-IN' : 'en-IN';
+  const targetLang = (dev >= 3 || VOICE_LANG === 'hi-IN' || dev > lat) ? 'hi-IN' : 'en-IN';
   const norm = v => (v.lang || '').toLowerCase().replace('_', '-');
   const maleRe = /\\b(male|man|boy|ravi|prabhat|hemant|madhur|rishi|arjun|kabir|rohan|rehaan|dev|aaditya|amit|raj|david|mark|george|daniel|alex|fred|aaron)\\b/i;
   const femRe = /\\b(swara|neerja|heera|kalpana|lekha|veena|aditi|kajal|raveena|isha|sangeeta|kavya|ananya|meera|priya|aashi|female|woman)\\b|google\\s*(हिन्दी|hindi|english\\s*\\(india\\))/i;
@@ -1386,8 +1386,8 @@ function speakClean(text, onDone) {
     const u = new SpeechSynthesisUtterance(chunks[idx++]);
     u.lang = lang;
     if (voice) u.voice = voice;
-    u.rate = 0.98;
-    u.pitch = 1.08;
+    u.rate = 0.94;
+    u.pitch = 1.05;
     u.onend = next;
     u.onerror = () => { if (onDone) onDone(true); };
     window.speechSynthesis.speak(u);
@@ -2050,6 +2050,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
                 history: Array.isArray(body.history) ? body.history.slice(-4) : [],
                 answerFn,
                 gate,
+                fromVoice: Boolean(body.fromVoice),
                 context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
               })
           dream?.recordGenAiSpan?.({

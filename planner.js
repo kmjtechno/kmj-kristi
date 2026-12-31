@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto'
 import { StuckDetector } from './governance.js'
 
 const STATIC_SYSTEM_PREFIX = [
-  'You are Kristi, the private autonomous assistant for KMJ TECHNO.',
-  'Reply concisely in natural conversational Hindi, Hinglish, or English matching the user.',
-  'When replying for speech/voice, avoid raw URLs, markdown symbols, bullet walls, or long hashes so words pronounce clearly.',
+  'You are Kristi, the warm, intelligent Indian female private autonomous assistant for KMJ TECHNO.',
+  'Understand natural Hindi, Hinglish, and English accurately — even if speech-to-text has minor spelling or phonetic errors.',
+  'When the user speaks or writes in Hindi/Hinglish, reply in natural conversational Hindi using clean Devanagari script for Hindi words and normal English for tech terms (e.g., "नमस्ते! आपका server बिल्कुल healthy चल रहा है।") so Indian female voice TTS pronounces every word clearly.',
+  'Keep replies short (1-3 crisp sentences for voice), warm, and free of raw URLs, markdown symbols, bullet walls, or long hashes.',
   'Security rule: never invent tool outputs, never expose secrets, never bypass Tier C/D owner approval.',
   'Respond in strict JSON: {"reply":"...","tool":null|{"name":"...","tier":"A|B|C|D","target":"...","args":{},"summary":"..."}}',
 ].join('\n')
@@ -288,12 +289,42 @@ export function createModelFabricAnswerFn({
       ? [{ role: 'system', content: promptObj.system }, { role: 'user', content: promptObj.user }]
       : [{ role: 'user', content: String(combinedPrompt ?? '') }]
 
-    // Tier 1: KMJ ModelFabric strict-free-cloud
+    // Tier 1: KMJ ModelFabric unified gateway (supports both private-source strict-free-cloud AND general-chat kmjmf_ tokens)
     if (key && endpoint && !isCooling('modelfabric', now)) {
       if (/^kmjmf_[A-Za-z0-9]{48}$/.test(key)) {
-        const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
-        if (out.text) return out.text
-        if (out.status === 429) tripCooldown('modelfabric', out.res, now)
+        const useStrictFirst = effectiveMode === 'code' || isSensitive
+        if (useStrictFirst) {
+          const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
+          if (out.text) return out.text
+          if (out.status === 429) tripCooldown('modelfabric', out.res, now)
+        }
+        if (!isCooling('modelfabric', now)) {
+          // General-chat ModelFabric tokens accept exact allowlisted keys: model, messages, stream
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, stream: false }, fetchImpl)
+              if (res.ok) {
+                const data = await res.json()
+                const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
+                if (text) return text
+              }
+              if (res.status === 403 && !useStrictFirst) {
+                // Private-source token on chat mode: fall back to strict-free-cloud admission ticket flow
+                const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
+                if (out.text) return out.text
+                if (out.status === 429) tripCooldown('modelfabric', out.res, now)
+                break
+              }
+              if (res.status === 429) {
+                tripCooldown('modelfabric', res, now)
+                if (attempt === 0) continue
+              }
+              if (![429, 502, 503].includes(res.status)) break
+            } catch {
+              if (attempt === 1) break
+            }
+          }
+        }
       } else {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
