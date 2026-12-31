@@ -71,6 +71,32 @@ test('v5.2 voice-server: transcribeAudio uses Groq Whisper with KMJ prompt and n
   assert.equal(noProv.fallback, true)
 })
 
+test('v5.2 voice-server: transcribeAudio prioritizes single MODELFABRIC_API_KEY unified audio endpoint', async () => {
+  let capturedUrl = ''
+  let capturedAuth = ''
+  const fakeFetch = async (url, init) => {
+    capturedUrl = String(url)
+    capturedAuth = String(init?.headers?.Authorization || '')
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ text: 'केजे टेक्नो स्टेटस बताओ', modelfabric: { provider: 'groq' } }),
+    }
+  }
+  const res = await transcribeAudio({
+    audioBuffer: Buffer.from('fake-opus-bytes'),
+    mimeType: 'audio/webm',
+    lang: 'hi-IN',
+    aiKey: 'mf-unified-test-001',
+    fetchImpl: fakeFetch,
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.provider, 'modelfabric:groq')
+  assert.equal(res.normalized, 'kmjtechno status batao')
+  assert.match(capturedUrl, /kmjtechno\.com\/api\/modelfabric\/v1\/audio\/transcriptions/)
+  assert.equal(capturedAuth, 'Bearer mf-unified-test-001')
+})
+
 test('v5.2 voice-server: buildSpokenReply converts long briefing telemetry into crisp Devanagari Hindi', () => {
   const briefing = [
     'Good afternoon! Main Kristi AI hoon — live briefing:',

@@ -8,8 +8,17 @@ import { normalizeSpokenText, prepareForSpeech } from './voice-engine.js'
 const EDGE_TRUSTED_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
 const EDGE_CHROMIUM_VER = '143.0.3650.75'
 const EDGE_WSS_BASE = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1'
+const DEFAULT_MODELFABRIC_STT_URL = 'https://kmjtechno.com/api/modelfabric/v1/audio/transcriptions'
 const GROQ_STT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
 const GROQ_STT_MODEL = 'whisper-large-v3-turbo'
+
+export function resolveModelFabricSttUrl(aiEndpoint = '') {
+  const ep = String(aiEndpoint || '').trim()
+  if (!ep) return DEFAULT_MODELFABRIC_STT_URL
+  if (/\/chat\/completions\/?$/i.test(ep)) return ep.replace(/\/chat\/completions\/?$/i, '/audio/transcriptions')
+  if (/\/audio\/transcriptions\/?$/i.test(ep)) return ep
+  return DEFAULT_MODELFABRIC_STT_URL
+}
 
 export const KMJ_STT_PROMPT =
   'KMJ TECHNO, Kristi AI, CodeBridge, OmniDesk, CineCore, CloudOS, ModelFabric, KMJ-elite, server status, briefing, SEO check, SSL check, approvals, memory, Hinglish, नमस्ते, के एम जे टेक्नो, क्रिस्टी।'
@@ -196,6 +205,8 @@ export async function transcribeAudio({
   audioBuffer,
   mimeType = 'audio/webm',
   lang = 'hi-IN',
+  aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '',
+  aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '',
   groqKey = process.env.GROQ_API_KEY || '',
   localWhisperUrl = process.env.LOCAL_WHISPER_URL || '',
   fetchImpl = fetch,
@@ -205,7 +216,38 @@ export async function transcribeAudio({
   }
   const ext = extFromMime(mimeType)
 
-  // Tier 1: Unlimited local whisper.cpp HTTP server on KMJ-elite (0 cost, 100% private)
+  // Tier 1: Unified KMJ ModelFabric Router (single MODELFABRIC_API_KEY routes across all configured providers!)
+  if (String(aiKey || '').trim()) {
+    try {
+      const form = new FormData()
+      form.append('file', new Blob([audioBuffer], { type: mimeType }), `voice.${ext}`)
+      form.append('model', 'modelfabric-whisper')
+      form.append('prompt', KMJ_STT_PROMPT)
+      form.append('response_format', 'json')
+      if (String(lang || '').toLowerCase() === 'en-in') form.append('language', 'en')
+      const mfUrl = resolveModelFabricSttUrl(aiEndpoint)
+      const res = await fetchImpl(mfUrl, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aiKey}` },
+        body: form,
+        signal: AbortSignal.timeout(12000),
+      })
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const raw = String(data?.text || '').trim()
+        if (raw) {
+          const prov = data?.modelfabric?.provider ? `modelfabric:${data.modelfabric.provider}` : 'modelfabric-whisper'
+          return { ok: true, text: raw, normalized: normalizeSpokenText(raw), provider: prov }
+        }
+        return { ok: false, fallback: false, error: 'NO_SPEECH_DETECTED' }
+      }
+      // Fall through if ModelFabric audio route is not yet deployed (404/503) or cooling down
+    } catch {
+      // Fall through to local/secondary
+    }
+  }
+
+  // Tier 2: Unlimited local whisper.cpp HTTP server on KMJ-elite (0 cost, 100% private)
   if (String(localWhisperUrl || '').trim()) {
     try {
       const form = new FormData()
@@ -224,11 +266,11 @@ export async function transcribeAudio({
         }
       }
     } catch {
-      // Fall through to Groq
+      // Fall through
     }
   }
 
-  // Tier 2: Groq Whisper Large v3 Turbo ($0 free tier, ~250ms latency, KMJ vocabulary biasing)
+  // Tier 3 (Optional): Direct Groq key if explicitly set
   if (String(groqKey || '').trim()) {
     try {
       const form = new FormData()
@@ -286,17 +328,19 @@ export function buildSpokenReply(replyText, route = '') {
 }
 
 export function getVoiceConfig({
+  aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '',
   groqKey = process.env.GROQ_API_KEY || '',
   localWhisperUrl = process.env.LOCAL_WHISPER_URL || '',
   geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
 } = {}) {
+  const hasMf = Boolean(String(aiKey || '').trim())
   const hasLocal = Boolean(String(localWhisperUrl || '').trim())
   const hasGroq = Boolean(String(groqKey || '').trim())
   return {
     neuralTts: true,
     ttsProvider: 'edge-neural',
-    neuralStt: hasLocal || hasGroq,
-    sttProvider: hasLocal ? 'local-whisper' : (hasGroq ? 'groq-whisper-v3-turbo' : 'browser-fallback'),
+    neuralStt: hasMf || hasLocal || hasGroq,
+    sttProvider: hasMf ? 'modelfabric-whisper' : (hasLocal ? 'local-whisper' : (hasGroq ? 'groq-whisper-v3-turbo' : 'browser-fallback')),
     geminiLiveReady: Boolean(String(geminiKey || '').trim()),
     defaultPersona: 'swara',
     voices: Object.entries(NEURAL_INDIAN_VOICES).map(([key, v]) => ({ key, ...v })),

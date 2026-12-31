@@ -1887,7 +1887,7 @@ function isAllowedOrigin(origin) {
   return s === 'https://kristi.kmjtechno.com' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s)
 }
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
@@ -2353,7 +2353,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/voice/config') {
-          sendJson(res, 200, getVoiceConfig({ groqKey, localWhisperUrl }))
+          sendJson(res, 200, getVoiceConfig({ aiKey, groqKey, localWhisperUrl }))
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/voice/tts') {
@@ -2386,7 +2386,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           if (!audioBuffer.length) { sendJson(res, 400, { error: 'empty audio', fallback: true }); return }
           const mimeType = String(req.headers['content-type'] || 'audio/webm').split(';')[0].trim()
           const lang = String(url.searchParams.get('lang') || 'hi-IN')
-          const out = await voiceSttFn({ audioBuffer, mimeType, lang, groqKey, localWhisperUrl })
+          const out = await voiceSttFn({ audioBuffer, mimeType, lang, aiKey, aiEndpoint, groqKey, localWhisperUrl })
           if (out?.ok) {
             sendJson(res, 200, { ok: true, text: out.text, normalized: out.normalized, provider: out.provider })
             return
