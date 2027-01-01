@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import org.json.JSONArray
-import org.json.JSONObject
 
 class SessionPrefs(context: Context) {
     private val prefs: SharedPreferences = createPrefs(context)
@@ -27,75 +25,36 @@ class SessionPrefs(context: Context) {
         }
     }
 
-    var serverUrl: String
-        get() = prefs.getString("server_url", DEFAULT_URL)?.trimEnd('/') ?: DEFAULT_URL
-        set(value) = prefs.edit().putString("server_url", value.trim().trimEnd('/')).apply()
+    fun getServerUrl(): String =
+        prefs.getString("server_url", DEFAULT_URL)?.trimEnd('/').orEmpty().ifBlank { DEFAULT_URL }
 
-    var accessCode: String
-        get() = prefs.getString("access_code", "") ?: ""
-        set(value) = prefs.edit().putString("access_code", value.trim()).apply()
-
-    var deepAgent: Boolean
-        get() = prefs.getBoolean("deep_agent", false)
-        set(value) = prefs.edit().putBoolean("deep_agent", value).apply()
-
-    var autoSpeak: Boolean
-        get() = prefs.getBoolean("auto_speak", true)
-        set(value) = prefs.edit().putBoolean("auto_speak", value).apply()
-
-    var voiceLang: String
-        get() = prefs.getString("voice_lang", "hi-IN") ?: "hi-IN"
-        set(value) = prefs.edit().putString("voice_lang", value).apply()
-
-    var voicePersona: String
-        get() = prefs.getString("voice_persona", "swara") ?: "swara"
-        set(value) = prefs.edit().putString("voice_persona", value).apply()
-
-    fun loadChatHistory(): List<ChatMessage> {
-        val raw = prefs.getString("chat_history", "[]") ?: "[]"
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    add(
-                        ChatMessage(
-                            id = o.optString("id", i.toString()),
-                            text = o.optString("text", ""),
-                            isUser = o.optBoolean("isUser", false),
-                            spokenReply = o.optString("spokenReply", o.optString("text", "")),
-                            timestampMs = o.optLong("ts", System.currentTimeMillis())
-                        )
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
+    fun saveServerUrl(url: String) {
+        prefs.edit().putString("server_url", url.trim().trimEnd('/')).apply()
     }
 
-    fun saveChatHistory(messages: List<ChatMessage>) {
-        val arr = JSONArray()
-        messages.takeLast(40).forEach { m ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", m.id)
-                    put("text", m.text)
-                    put("isUser", m.isUser)
-                    put("spokenReply", m.spokenReply)
-                    put("ts", m.timestampMs)
-                }
-            )
-        }
-        prefs.edit().putString("chat_history", arr.toString()).apply()
+    fun getSessionSecret(): String =
+        prefs.getString("access_code", "").orEmpty().trim()
+
+    fun saveSessionSecret(secret: String) {
+        prefs.edit().putString("access_code", secret.trim()).apply()
     }
 
-    fun clearChatHistory() {
-        prefs.edit().remove("chat_history").apply()
-    }
-
-    fun clearAccess() {
+    fun clearSession() {
         prefs.edit().remove("access_code").apply()
+    }
+
+    fun getPersona(): String =
+        prefs.getString("voice_persona", "swara").orEmpty().ifBlank { "swara" }
+
+    fun savePersona(persona: String) {
+        prefs.edit().putString("voice_persona", persona.trim().ifBlank { "swara" }).apply()
+    }
+
+    fun isAutoSpeakEnabled(): Boolean =
+        prefs.getBoolean("auto_speak", true)
+
+    fun saveAutoSpeak(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_speak", enabled).apply()
     }
 
     companion object {

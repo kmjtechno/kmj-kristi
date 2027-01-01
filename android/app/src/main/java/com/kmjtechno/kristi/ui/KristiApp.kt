@@ -907,9 +907,10 @@ private fun SettingsOtaTab(state: KristiUiState, vm: KristiViewModel) {
                     Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = KmjRed, modifier = Modifier.size(24.dp))
                 }
 
-                if (state.updateInfo?.releaseNotes?.isNotBlank() == true) {
+                val notes = state.updateInfo?.releaseNotes.orEmpty()
+                if (notes.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(state.updateInfo.releaseNotes, color = KmjMuteLight, fontSize = 11.5.sp)
+                    Text(notes, color = KmjMuteLight, fontSize = 11.5.sp)
                 }
 
                 if (state.isDownloadingUpdate) {
