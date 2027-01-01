@@ -1,8 +1,8 @@
 // Zero-dependency installable Full-Control Mobile App (PWA) for Kristi (KMJ Main Platform Theme).
 // 4-Tab Native Mobile UI: Chat + Voice Mic/TTS + Persistent History, Control Center + Live Vitals, 1-Tap Approvals + Receipts, and SQLite FTS5 Memory.
 import { createServer } from 'node:http'
-import { createHmac, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { routeOwnerMessage } from './router.js'
@@ -15,7 +15,7 @@ import { DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { KMJ_REPO_FLEET, CiSelfHealLoop, createIntentCapsule, findFleetRepo } from './dev-orchestrator.js'
 import { PROJECT_BLUEPRINTS, proposeNewProject } from './project-factory.js'
 import { validateMcpOrigin, validateMcpHeaders } from './protocols.js'
-import { synthesizeEdgeNeuralTts, transcribeAudio, buildSpokenReply, getVoiceConfig } from './voice-server.js'
+import { synthesizeBestTts, synthesizeEdgeNeuralTts, transcribeAudio, buildSpokenReply, getVoiceConfig } from './voice-server.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -2560,7 +2560,7 @@ document.getElementById('gateForm').onsubmit = async e => {
 </body>
 </html>`
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, strictAdminGate = null, voiceTtsFn = synthesizeEdgeNeuralTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, strictAdminGate = null, voiceTtsFn = synthesizeBestTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
@@ -3162,6 +3162,52 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             return
           }
           sendJson(res, out?.fallback ? 503 : 200, { ok: false, fallback: Boolean(out?.fallback), error: out?.error || 'STT_FAILED' })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/android/latest') {
+          const relDir = join(HERE, 'android', 'releases')
+          const metaPath = join(relDir, 'release.json')
+          const apkPath = join(relDir, 'kristi-latest.apk')
+          let meta = {
+            versionCode: 700,
+            versionName: '7.0.0',
+            releaseNotes: 'v7.0.0: Exact Locked KMJ Theme & Logo, 3-Tier Hindi/Hinglish Voice Fix, 5-Tab Super Admin Control Plane, Private In-App OTA Auto-Updater.',
+            sha256: '',
+            sizeBytes: 0,
+          }
+          if (existsSync(metaPath)) {
+            try {
+              const parsed = JSON.parse(readFileSync(metaPath, 'utf8'))
+              meta = { ...meta, ...parsed }
+            } catch {}
+          }
+          const apkReady = existsSync(apkPath)
+          if (apkReady) {
+            try {
+              const st = statSync(apkPath)
+              meta.sizeBytes = st.size
+              if (!meta.sha256) {
+                meta.sha256 = createHash('sha256').update(readFileSync(apkPath)).digest('hex')
+              }
+            } catch {}
+          }
+          sendJson(res, 200, { ok: true, ...meta, apkReady, downloadPath: '/api/android/apk' })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/android/apk') {
+          const apkPath = join(HERE, 'android', 'releases', 'kristi-latest.apk')
+          if (!existsSync(apkPath)) {
+            sendJson(res, 404, { ok: false, error: 'OTA_APK_NOT_STAGED' })
+            return
+          }
+          const buf = readFileSync(apkPath)
+          res.writeHead(200, {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Disposition': 'attachment; filename="Kristi-AI-latest.apk"',
+            'Content-Length': String(buf.length),
+            'Cache-Control': 'no-store',
+          })
+          res.end(buf)
           return
         }
         if (req.method === 'POST' && url.pathname === '/api/chat') {

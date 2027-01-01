@@ -192,6 +192,84 @@ export async function synthesizeEdgeNeuralTts({
   })
 }
 
+function chunkTextForHttpTts(text, maxLen = 175) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return []
+  const out = []
+  let rest = clean
+  while (rest.length > maxLen) {
+    let cut = rest.lastIndexOf('।', maxLen)
+    if (cut < 40) cut = rest.lastIndexOf('.', maxLen)
+    if (cut < 40) cut = rest.lastIndexOf(',', maxLen)
+    if (cut < 40) cut = rest.lastIndexOf(' ', maxLen)
+    if (cut < 20) cut = maxLen
+    out.push(rest.slice(0, cut + 1).trim())
+    rest = rest.slice(cut + 1).trim()
+  }
+  if (rest) out.push(rest)
+  return out.filter(Boolean).slice(0, 6)
+}
+
+export async function synthesizeGoogleHttpTts({
+  text,
+  lang = 'hi-IN',
+  timeoutMs = 5500,
+  fetchImpl = fetch,
+} = {}) {
+  const spoken = prepareForSpeech(text).slice(0, 900)
+  if (!spoken) return { ok: false, fallback: true, error: 'EMPTY_TEXT' }
+  const tl = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'hi'
+  const chunks = chunkTextForHttpTts(spoken, 175)
+  const parts = []
+  try {
+    for (const chunk of chunks) {
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+          'Accept': 'audio/mpeg, audio/*;q=0.9, */*;q=0.8',
+          'Referer': 'https://translate.google.com/',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+      if (!res.ok) {
+        return { ok: false, fallback: true, error: `GOOGLE_TTS_HTTP_${res.status}` }
+      }
+      const arr = await res.arrayBuffer()
+      if (arr.byteLength > 100) parts.push(Buffer.from(arr))
+    }
+    if (!parts.length) return { ok: false, fallback: true, error: 'GOOGLE_TTS_EMPTY' }
+    return {
+      ok: true,
+      audio: Buffer.concat(parts),
+      contentType: 'audio/mpeg',
+      voice: tl === 'hi' ? 'google-hi-IN' : 'google-en-IN',
+      lang: tl === 'hi' ? 'hi-IN' : 'en-IN',
+      provider: 'google-http-tts',
+    }
+  } catch (err) {
+    return { ok: false, fallback: true, error: err?.message || 'GOOGLE_TTS_FAILED' }
+  }
+}
+
+export async function synthesizeBestTts(opts = {}) {
+  const edge = await synthesizeEdgeNeuralTts(opts)
+  if (edge?.ok && edge.audio?.length) return edge
+  const gtts = await synthesizeGoogleHttpTts({
+    text: opts.text,
+    lang: opts.lang || (String(opts.persona || '').toLowerCase().includes('neerja') ? 'en-IN' : 'hi-IN'),
+    timeoutMs: Math.max(4000, Number(opts.timeoutMs) || 5500),
+    fetchImpl: opts.fetchImpl || fetch,
+  })
+  if (gtts?.ok && gtts.audio?.length) return gtts
+  return {
+    ok: false,
+    fallback: true,
+    error: `${edge?.error || 'EDGE_ERR'} | ${gtts?.error || 'GTTS_ERR'}`,
+  }
+}
+
 function extFromMime(mime = 'audio/webm') {
   const m = String(mime || '').toLowerCase()
   if (m.includes('ogg')) return 'ogg'

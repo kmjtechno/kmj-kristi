@@ -3,553 +3,389 @@ package com.kmjtechno.kristi.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kmjtechno.kristi.data.ApprovalItem
+import com.kmjtechno.kristi.BuildConfig
+import com.kmjtechno.kristi.data.AppUpdater
 import com.kmjtechno.kristi.data.ChatMessage
 import com.kmjtechno.kristi.data.KristiApiClient
-import com.kmjtechno.kristi.data.KristiState
-import com.kmjtechno.kristi.data.MemoryItem
+import com.kmjtechno.kristi.data.KristiUiState
 import com.kmjtechno.kristi.data.SessionPrefs
-import com.kmjtechno.kristi.data.UnauthorizedException
 import com.kmjtechno.kristi.voice.KristiVoiceEngine
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
-enum class AppTab { CHAT, CONTROL, APPROVALS, MEMORY }
-enum class VoiceMode { IDLE, LISTENING, THINKING, SPEAKING }
+class KristiViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = SessionPrefs(app)
+    private val api = KristiApiClient()
 
-data class KristiUiState(
-    val unlocked: Boolean = false,
-    val serverUrl: String = SessionPrefs.DEFAULT_URL,
-    val activeTab: AppTab = AppTab.CHAT,
-    val loading: Boolean = false,
-    val sending: Boolean = false,
-    val speaking: Boolean = false,
-    val deepAgent: Boolean = false,
-    val autoSpeak: Boolean = true,
-    val voiceLang: String = "hi-IN",
-    val voicePersona: String = "swara",
-    val state: KristiState = KristiState(),
-    val messages: List<ChatMessage> = emptyList(),
-    val memorySearchResults: List<MemoryItem>? = null,
-    val liveVoiceOpen: Boolean = false,
-    val voiceMode: VoiceMode = VoiceMode.IDLE,
-    val voiceCaption: String = "Orb tap karke boliye...",
-    val voiceRms: Float = 0f,
-    val toastMessage: String? = null
-)
-
-class KristiViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = SessionPrefs(application)
-    private val api = KristiApiClient(
-        baseUrlProvider = { prefs.serverUrl },
-        authProvider = { prefs.accessCode }
-    )
-    private val voice = KristiVoiceEngine(application)
-
-    private val _ui = MutableStateFlow(
+    private val _state = MutableStateFlow(
         KristiUiState(
-            unlocked = prefs.accessCode.isNotBlank(),
-            serverUrl = prefs.serverUrl,
-            deepAgent = prefs.deepAgent,
-            autoSpeak = prefs.autoSpeak,
-            voiceLang = prefs.voiceLang,
-            voicePersona = prefs.voicePersona,
-            messages = prefs.loadChatHistory()
+            serverUrl = prefs.getServerUrl(),
+            hasSession = prefs.getSessionSecret().isNotBlank(),
+            persona = prefs.getPersona(),
+            autoSpeak = prefs.isAutoSpeakEnabled(),
+            messages = listOf(
+                ChatMessage(
+                    id = "welcome",
+                    role = "assistant",
+                    text = "Namaste! Main Kristi hoon — KMJ TECHNO Super Admin AI (v${BuildConfig.VERSION_NAME}). Voice ya text se poore KMJ ecosystem ko command karein.",
+                    spokenText = "नमस्ते! मैं क्रिस्टी हूँ, के एम जे टेक्नो की सुपर एडमिन एआई। बताइए, आज क्या करना है?"
+                )
+            )
         )
     )
-    val ui: StateFlow<KristiUiState> = _ui.asStateFlow()
+    val state: StateFlow<KristiUiState> = _state.asStateFlow()
+
+    private val voice = KristiVoiceEngine(
+        context = app,
+        onPartial = { partial ->
+            _state.update { it.copy(partialTranscript = partial) }
+        },
+        onFinal = { finalText ->
+            _state.update { it.copy(partialTranscript = "") }
+            sendMessage(finalText, fromVoice = true)
+        },
+        onState = { listening, speaking, status ->
+            _state.update {
+                it.copy(
+                    isListening = listening,
+                    isSpeaking = speaking,
+                    voiceStatus = status
+                )
+            }
+        },
+        onDiagnostics = { diag ->
+            _state.update { it.copy(voiceDiag = diag) }
+        }
+    )
 
     init {
-        if (prefs.accessCode.isNotBlank()) {
-            refreshState()
+        if (_state.value.hasSession) {
+            refreshAll()
+            checkForUpdates(silent = true)
         }
     }
 
-    fun selectTab(tab: AppTab) {
-        _ui.update { it.copy(activeTab = tab) }
+    fun selectTab(index: Int) {
+        _state.update { it.copy(selectedTab = index) }
+        if (index == 1 || index == 2 || index == 3) {
+            refreshAll()
+        } else if (index == 4) {
+            checkForUpdates(silent = true)
+        }
     }
 
     fun clearToast() {
-        _ui.update { it.copy(toastMessage = null) }
+        _state.update { it.copy(toastMessage = null) }
     }
 
-    private fun toast(msg: String) {
-        _ui.update { it.copy(toastMessage = msg) }
-    }
-
-    fun unlock(serverUrl: String, accessCode: String) {
-        val cleanUrl = serverUrl.trim().ifBlank { SessionPrefs.DEFAULT_URL }
-        val cleanCode = accessCode.trim()
-        if (cleanCode.isBlank()) {
-            toast("Super Admin access token daalein")
+    fun login(serverUrl: String, token: String) {
+        val cleanUrl = serverUrl.trim().ifBlank { "https://kristi.kmjtechno.com" }
+        val cleanToken = token.trim()
+        if (cleanToken.isBlank()) {
+            _state.update { it.copy(authError = "Super Admin Token daalein") }
             return
         }
-        prefs.serverUrl = cleanUrl
-        prefs.accessCode = cleanCode
-        _ui.update { it.copy(serverUrl = cleanUrl, loading = true) }
         viewModelScope.launch {
-            try {
-                val st = api.getState()
-                _ui.update { it.copy(unlocked = true, loading = false, state = st) }
-                toast("KMJ Kristi AI unlocked (${st.version})")
-            } catch (_: UnauthorizedException) {
-                prefs.clearAccess()
-                _ui.update { it.copy(unlocked = false, loading = false) }
-                toast("Invalid Super Admin token")
-            } catch (e: Exception) {
-                _ui.update { it.copy(unlocked = false, loading = false) }
-                toast("Connect failed: ${e.message ?: "network error"}")
+            _state.update { it.copy(isConnecting = true, authError = null) }
+            val result = api.verifyConnection(cleanUrl, cleanToken)
+            result.onSuccess { vitals ->
+                prefs.saveServerUrl(cleanUrl)
+                prefs.saveSessionSecret(cleanToken)
+                _state.update {
+                    it.copy(
+                        serverUrl = cleanUrl,
+                        hasSession = true,
+                        isConnecting = false,
+                        authError = null,
+                        vitals = vitals,
+                        toastMessage = "Connected to KMJ-elite (${vitals.version})"
+                    )
+                }
+                refreshAll()
+                checkForUpdates(silent = true)
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isConnecting = false,
+                        authError = err.message ?: "Connection failed"
+                    )
+                }
             }
         }
     }
 
-    fun lockApp() {
-        closeLiveVoice()
-        prefs.clearAccess()
-        _ui.update { it.copy(unlocked = false) }
-        toast("App locked")
-    }
-
-    fun refreshState() {
-        if (!_ui.value.unlocked) return
-        viewModelScope.launch {
-            _ui.update { it.copy(loading = true) }
-            try {
-                val st = api.getState()
-                _ui.update { it.copy(state = st, loading = false) }
-            } catch (_: UnauthorizedException) {
-                prefs.clearAccess()
-                _ui.update { it.copy(unlocked = false, loading = false) }
-                toast("Session expired — unlock again")
-            } catch (e: Exception) {
-                _ui.update { it.copy(loading = false) }
-                toast("Sync error: ${e.message}")
-            }
+    fun logout() {
+        voice.stopSpeaking()
+        voice.stopListening()
+        prefs.clearSession()
+        _state.update {
+            it.copy(
+                hasSession = false,
+                authError = null,
+                toastMessage = "Session locked"
+            )
         }
     }
 
-    fun toggleDeepAgent() {
-        val next = !_ui.value.deepAgent
-        prefs.deepAgent = next
-        _ui.update { it.copy(deepAgent = next) }
-        toast(if (next) "Deep Agent ReAct: ON" else "Fast Mode: ON")
+    fun setPersona(persona: String) {
+        prefs.savePersona(persona)
+        _state.update { it.copy(persona = persona) }
     }
 
     fun toggleAutoSpeak() {
-        val next = !_ui.value.autoSpeak
-        prefs.autoSpeak = next
-        if (!next) stopVoiceNow()
-        _ui.update { it.copy(autoSpeak = next) }
-        toast(if (next) "Kristi Voice Auto-Speak: ON" else "Kristi Voice Auto-Speak: OFF")
+        val next = !_state.value.autoSpeak
+        prefs.saveAutoSpeak(next)
+        _state.update { it.copy(autoSpeak = next) }
     }
 
-    fun toggleVoiceLang() {
-        val next = if (_ui.value.voiceLang == "hi-IN") "en-IN" else "hi-IN"
-        prefs.voiceLang = next
-        _ui.update { it.copy(voiceLang = next) }
-        toast("Voice Language: $next")
+    fun toggleContinuousVoice() {
+        val next = !_state.value.continuousVoice
+        _state.update { it.copy(continuousVoice = next) }
     }
 
-    fun toggleVoicePersona() {
-        val next = if (_ui.value.voicePersona == "swara") "neerja" else "swara"
-        prefs.voicePersona = next
-        _ui.update { it.copy(voicePersona = next) }
-        toast("Voice Persona: ${next.replaceFirstChar { it.uppercase() }}")
+    fun toggleMic() {
+        if (_state.value.isListening) {
+            voice.stopListening()
+        } else {
+            val lang = if (_state.value.persona.startsWith("neerja")) "en-IN" else "hi-IN"
+            voice.startListening(lang)
+        }
+    }
+
+    fun stopSpeaking() {
+        voice.stopSpeaking()
     }
 
     fun testVoice() {
-        val sample = if (_ui.value.voiceLang == "hi-IN") {
-            "Namaste! Main Kristi hoon, KMJ TECHNO ki Super Admin AI. Meri aawaz ab bilkul clear aa rahi hai."
+        val persona = _state.value.persona
+        val sample = if (persona.startsWith("neerja")) {
+            "Hello! I am Kristi, KMJ Techno Super Admin AI. Voice output is now loud and clear."
         } else {
-            "Hello! I am Kristi, your KMJ TECHNO Super Admin assistant. Voice output is working loud and clear."
+            "नमस्ते! मैं क्रिस्टी हूँ, के एम जे टेक्नो की सुपर एडमिन एआई। अब मेरी आवाज़ बिल्कुल साफ़ आ रही है।"
         }
-        toast("Testing Kristi Voice...")
-        speakText(sample, continueLoop = false)
+        speakOut(sample, autoResumeMic = false)
     }
 
-    fun clearChat() {
-        stopVoiceNow()
-        prefs.clearChatHistory()
-        _ui.update { it.copy(messages = emptyList()) }
+    fun replayMessage(msg: ChatMessage) {
+        speakOut(msg.spokenText.ifBlank { msg.text }, autoResumeMic = false)
     }
 
-    private fun appendMessage(msg: ChatMessage) {
-        val updated = (_ui.value.messages + msg).takeLast(40)
-        prefs.saveChatHistory(updated)
-        _ui.update { it.copy(messages = updated) }
-    }
-
-    fun sendChat(rawText: String, fromVoice: Boolean = false, forceSpeak: Boolean = false) {
+    fun sendMessage(rawText: String, fromVoice: Boolean = false) {
         val text = rawText.trim()
         if (text.isBlank()) return
-        appendMessage(ChatMessage(text = text, isUser = true))
-        _ui.update {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        val userMsg = ChatMessage(id = UUID.randomUUID().toString(), role = "user", text = text)
+        _state.update {
             it.copy(
-                sending = true,
-                voiceMode = if (fromVoice && it.liveVoiceOpen) VoiceMode.THINKING else it.voiceMode,
-                voiceCaption = if (fromVoice && it.liveVoiceOpen) "Kristi soch rahi hai..." else it.voiceCaption
+                messages = it.messages + userMsg,
+                isThinking = true,
+                voiceStatus = "Kristi soch rahi hai..."
             )
         }
         viewModelScope.launch {
-            try {
-                val reply = api.chat(
-                    text = text,
-                    history = _ui.value.messages,
-                    multiStep = _ui.value.deepAgent,
-                    fromVoice = fromVoice
+            val res = api.sendChat(url, token, text, fromVoice, _state.value.messages)
+            res.onSuccess { (reply, spoken) ->
+                val aiMsg = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = "assistant",
+                    text = reply,
+                    spokenText = spoken
                 )
-                appendMessage(
-                    ChatMessage(
-                        text = reply.reply,
-                        isUser = false,
-                        spokenReply = reply.spokenReply
-                    )
-                )
-                _ui.update { it.copy(sending = false) }
-                val shouldSpeak = forceSpeak || fromVoice || _ui.value.autoSpeak
-                if (shouldSpeak) {
-                    speakText(reply.spokenReply, continueLoop = fromVoice && _ui.value.liveVoiceOpen)
-                }
-                refreshState()
-            } catch (e: Exception) {
-                val errMsg = "Error: ${e.message ?: "server unreachable"}"
-                appendMessage(ChatMessage(text = errMsg, isUser = false))
-                _ui.update {
+                _state.update {
                     it.copy(
-                        sending = false,
-                        voiceMode = VoiceMode.IDLE,
-                        voiceCaption = errMsg
+                        messages = it.messages + aiMsg,
+                        isThinking = false,
+                        voiceStatus = "Reply received"
+                    )
+                }
+                if (_state.value.autoSpeak || fromVoice) {
+                    speakOut(spoken, autoResumeMic = _state.value.continuousVoice && fromVoice)
+                }
+            }.onFailure { err ->
+                val errMsg = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = "assistant",
+                    text = "Server error: ${err.message ?: "Unable to reach KMJ-elite"}"
+                )
+                _state.update {
+                    it.copy(
+                        messages = it.messages + errMsg,
+                        isThinking = false,
+                        voiceStatus = "Error: ${err.message}"
                     )
                 }
             }
         }
     }
 
-    fun triggerBriefing() {
-        _ui.update { it.copy(sending = true) }
+    private fun speakOut(text: String, autoResumeMic: Boolean) {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        val persona = _state.value.persona
+        val lang = if (persona.startsWith("neerja")) "en-IN" else "hi-IN"
         viewModelScope.launch {
-            try {
-                val b = api.briefing()
-                appendMessage(ChatMessage(text = b.summary, isUser = false, spokenReply = b.spokenReply))
-                _ui.update { it.copy(sending = false) }
-                speakText(b.spokenReply, continueLoop = false)
-                refreshState()
-            } catch (e: Exception) {
-                _ui.update { it.copy(sending = false) }
-                toast("Briefing error: ${e.message}")
+            _state.update { it.copy(voiceStatus = "Generating voice audio...") }
+            val ttsRes = api.fetchNeuralTts(url, token, text, persona)
+            voice.speak(text, ttsRes, lang) {
+                if (autoResumeMic && _state.value.continuousVoice) {
+                    voice.startListening(lang)
+                }
             }
         }
     }
 
-    fun triggerSupremeCycle() {
-        toast("Running Supreme Cycle...")
+    fun refreshAll() {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (token.isBlank()) return
         viewModelScope.launch {
-            try {
-                val summary = api.runSupremeCycle()
-                appendMessage(ChatMessage(text = summary, isUser = false))
-                toast(summary)
-                if (_ui.value.autoSpeak) speakText(summary, continueLoop = false)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Supreme Cycle error: ${e.message}")
+            api.verifyConnection(url, token).onSuccess { v ->
+                _state.update { it.copy(vitals = v) }
+            }
+            api.fetchApprovals(url, token).onSuccess { list ->
+                _state.update { it.copy(approvals = list) }
+            }
+            api.fetchEcosystem(url, token).onSuccess { list ->
+                _state.update { it.copy(ecosystem = list) }
+            }
+            api.fetchBrainExport(url, token).onSuccess { (mems, intents, receipts) ->
+                _state.update {
+                    it.copy(
+                        memories = mems,
+                        intents = intents,
+                        receipts = receipts
+                    )
+                }
             }
         }
     }
 
-    fun triggerEcosystemScan() {
-        toast("Scanning all 8 KMJ ecosystem apps...")
+    fun decideApproval(id: String, approve: Boolean) {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
         viewModelScope.launch {
-            try {
-                val summary = api.runEcosystemScan()
-                appendMessage(ChatMessage(text = summary, isUser = false))
-                toast(summary)
-                if (_ui.value.autoSpeak) speakText(summary, continueLoop = false)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Ecosystem scan error: ${e.message}")
+            api.decideApproval(url, token, id, approve).onSuccess { msg ->
+                _state.update { it.copy(toastMessage = msg) }
+                refreshAll()
+            }.onFailure { err ->
+                _state.update { it.copy(toastMessage = "Approval error: ${err.message}") }
             }
         }
     }
 
-    fun triggerGrowthAudit() {
-        toast("Auditing kmjtechno.com SEO & GEO...")
-        viewModelScope.launch {
-            try {
-                val msg = api.runGrowthAudit()
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Audit error: ${e.message}")
-            }
-        }
-    }
-
-    fun triggerDream() {
-        toast("Running Dream Memory Consolidation...")
-        viewModelScope.launch {
-            try {
-                val msg = api.runDreamConsolidation()
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Dream error: ${e.message}")
-            }
-        }
-    }
-
-    fun addMission(input: String) {
-        val clean = input.trim()
-        if (clean.isBlank()) return
-        viewModelScope.launch {
-            try {
-                val msg = api.addMission(clean)
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Mission error: ${e.message}")
-            }
-        }
-    }
-
-    fun proposeTierCAction(action: String, target: String, summary: String) {
-        viewModelScope.launch {
-            try {
-                val msg = api.proposeTierC(action, target, summary)
-                toast(msg)
-                selectTab(AppTab.APPROVALS)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Proposal error: ${e.message}")
-            }
-        }
-    }
-
-    fun approveItem(item: ApprovalItem) {
-        viewModelScope.launch {
-            try {
-                val msg = api.approve(item)
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Approve failed: ${e.message}")
-            }
-        }
-    }
-
-    fun rejectItem(id: String) {
-        viewModelScope.launch {
-            try {
-                val msg = api.reject(id)
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Reject failed: ${e.message}")
-            }
-        }
-    }
-
-    fun toggleRoutine(id: String, enabled: Boolean) {
-        viewModelScope.launch {
-            try {
-                api.toggleRoutine(id, enabled)
-                toast(if (enabled) "Routine enabled" else "Routine paused")
-                refreshState()
-            } catch (e: Exception) {
-                toast("Routine error: ${e.message}")
-            }
-        }
-    }
-
-    fun toggleMute() {
-        val isMuted = _ui.value.state.mutedUntil > System.currentTimeMillis()
-        viewModelScope.launch {
-            try {
-                val msg = api.setMute(if (isMuted) 0 else 60)
-                toast(msg)
-                refreshState()
-            } catch (e: Exception) {
-                toast("Mute error: ${e.message}")
-            }
-        }
-    }
-
-    fun searchMemory(query: String) {
-        val q = query.trim()
-        if (q.isBlank()) {
-            _ui.update { it.copy(memorySearchResults = null) }
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val hits = api.searchMemory(q)
-                _ui.update { it.copy(memorySearchResults = hits) }
-            } catch (e: Exception) {
-                toast("Memory search error: ${e.message}")
-            }
-        }
-    }
-
-    fun saveMemory(title: String, body: String) {
+    fun addMemory(title: String, body: String) {
         if (title.isBlank() || body.isBlank()) return
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
         viewModelScope.launch {
-            try {
-                api.saveMemory(title.trim(), body.trim())
-                toast("Memory saved")
-                refreshState()
-            } catch (e: Exception) {
-                toast("Save failed: ${e.message}")
+            api.addMemory(url, token, title, body).onSuccess {
+                _state.update { it.copy(toastMessage = "Memory saved to Kristi Brain") }
+                refreshAll()
+            }.onFailure { err ->
+                _state.update { it.copy(toastMessage = "Save failed: ${err.message}") }
             }
         }
     }
 
-    fun deleteMemory(id: Long) {
+    fun toggleMute(minutes: Int) {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
         viewModelScope.launch {
-            try {
-                api.deleteMemory(id)
-                toast("Memory deleted")
-                refreshState()
-            } catch (e: Exception) {
-                toast("Delete failed: ${e.message}")
+            api.toggleMute(url, token, minutes).onSuccess { msg ->
+                _state.update { it.copy(toastMessage = msg) }
+                refreshAll()
+            }.onFailure { err ->
+                _state.update { it.copy(toastMessage = "Mute error: ${err.message}") }
             }
         }
     }
 
-    fun addIntent(trigger: String, action: String) {
-        if (trigger.isBlank() || action.isBlank()) return
+    fun checkForUpdates(silent: Boolean = false) {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (token.isBlank()) return
         viewModelScope.launch {
-            try {
-                api.addIntent(trigger.trim(), action.trim())
-                toast("Standing intent armed")
-                refreshState()
-            } catch (e: Exception) {
-                toast("Intent failed: ${e.message}")
-            }
-        }
-    }
-
-    fun cancelIntent(id: String) {
-        viewModelScope.launch {
-            try {
-                api.cancelIntent(id)
-                toast("Standing intent removed")
-                refreshState()
-            } catch (e: Exception) {
-                toast("Remove failed: ${e.message}")
-            }
-        }
-    }
-
-    // ---- Native Android Live Voice ----
-
-    fun openLiveVoice() {
-        _ui.update {
-            it.copy(
-                liveVoiceOpen = true,
-                voiceMode = VoiceMode.LISTENING,
-                voiceCaption = "Sun rahi hoon — boliye..."
-            )
-        }
-        startVoiceListening()
-    }
-
-    fun closeLiveVoice() {
-        voice.stopListening()
-        voice.stopSpeaking()
-        _ui.update {
-            it.copy(
-                liveVoiceOpen = false,
-                speaking = false,
-                voiceMode = VoiceMode.IDLE,
-                voiceRms = 0f
-            )
-        }
-    }
-
-    fun stopVoiceNow() {
-        voice.stopListening()
-        voice.stopSpeaking()
-        _ui.update {
-            it.copy(
-                speaking = false,
-                voiceMode = VoiceMode.IDLE,
-                voiceRms = 0f,
-                voiceCaption = "Stopped — Orb tap karke boliye"
-            )
-        }
-    }
-
-    fun startVoiceListening() {
-        _ui.update {
-            it.copy(
-                speaking = false,
-                voiceMode = VoiceMode.LISTENING,
-                voiceCaption = "Sun rahi hoon — boliye...",
-                voiceRms = 0.1f
-            )
-        }
-        voice.startListening(
-            langTag = _ui.value.voiceLang,
-            onPartial = { partial ->
-                _ui.update { it.copy(voiceCaption = partial) }
-            },
-            onRms = { rms ->
-                _ui.update { it.copy(voiceRms = rms) }
-            },
-            onFinal = { finalText ->
-                _ui.update { it.copy(voiceCaption = finalText, voiceRms = 0f) }
-                sendChat(finalText, fromVoice = true, forceSpeak = true)
-            },
-            onError = { err ->
-                _ui.update {
+            _state.update { it.copy(isCheckingUpdate = true) }
+            api.fetchAndroidLatest(url, token).onSuccess { info ->
+                val hasNewer = info.apkReady && info.versionCode > BuildConfig.VERSION_CODE
+                _state.update {
                     it.copy(
-                        voiceMode = VoiceMode.IDLE,
-                        voiceRms = 0f,
-                        voiceCaption = err
+                        updateInfo = info,
+                        updateAvailable = hasNewer,
+                        isCheckingUpdate = false,
+                        otaMessage = when {
+                            hasNewer -> "New update v${info.versionName} ready to install!"
+                            !info.apkReady -> "App up to date (v${BuildConfig.VERSION_NAME}) · Server OTA APK not staged yet"
+                            else -> "Latest version installed (v${BuildConfig.VERSION_NAME})"
+                        },
+                        toastMessage = if (!silent) {
+                            if (hasNewer) "Update v${info.versionName} available!" else "Already on latest v${BuildConfig.VERSION_NAME}"
+                        } else it.toastMessage
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        otaMessage = "Update check: ${err.message}",
+                        toastMessage = if (!silent) "Update check failed: ${err.message}" else it.toastMessage
                     )
                 }
             }
-        )
+        }
     }
 
-    fun speakMessage(text: String) {
-        speakText(text, continueLoop = false)
-    }
-
-    private fun speakText(text: String, continueLoop: Boolean) {
-        if (text.isBlank()) return
+    fun downloadAndInstallUpdate() {
+        val token = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (token.isBlank() || _state.value.isDownloadingUpdate) return
         viewModelScope.launch {
-            _ui.update {
+            _state.update {
                 it.copy(
-                    speaking = true,
-                    voiceMode = if (it.liveVoiceOpen) VoiceMode.SPEAKING else it.voiceMode,
-                    voiceCaption = if (it.liveVoiceOpen) text else it.voiceCaption
+                    isDownloadingUpdate = true,
+                    downloadProgress = 1,
+                    otaMessage = "Downloading latest Kristi APK from KMJ-elite..."
                 )
             }
-            val mp3 = api.fetchNeuralTtsBytes(text, _ui.value.voicePersona, _ui.value.voiceLang)
-            voice.speak(
-                text = text,
-                neuralMp3 = mp3,
-                langTag = _ui.value.voiceLang,
-                onComplete = {
-                    if (continueLoop && _ui.value.liveVoiceOpen) {
-                        viewModelScope.launch {
-                            delay(350)
-                            if (_ui.value.liveVoiceOpen) startVoiceListening()
-                        }
-                    } else {
-                        _ui.update { it.copy(speaking = false, voiceMode = VoiceMode.IDLE) }
+            val dest = AppUpdater.getUpdatesFile(getApplication())
+            api.downloadLatestApk(url, token, dest) { pct ->
+                _state.update { it.copy(downloadProgress = pct) }
+            }.onSuccess { apkFile ->
+                _state.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadProgress = 100,
+                        otaMessage = "APK downloaded — launching Android installer..."
+                    )
+                }
+                AppUpdater.triggerApkInstall(getApplication(), apkFile).onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            otaMessage = err.message,
+                            toastMessage = err.message
+                        )
                     }
                 }
-            )
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadProgress = 0,
+                        otaMessage = "Download failed: ${err.message}",
+                        toastMessage = "OTA failed: ${err.message}"
+                    )
+                }
+            }
         }
     }
 
     override fun onCleared() {
-        super.onCleared()
         voice.release()
+        super.onCleared()
     }
 }

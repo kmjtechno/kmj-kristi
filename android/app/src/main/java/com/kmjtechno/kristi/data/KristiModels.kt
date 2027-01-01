@@ -1,123 +1,118 @@
 package com.kmjtechno.kristi.data
 
 data class ChatMessage(
-    val id: String = System.nanoTime().toString(),
+    val id: String,
+    val role: String, // "user" or "assistant"
     val text: String,
-    val isUser: Boolean,
-    val spokenReply: String = text,
-    val timestampMs: Long = System.currentTimeMillis()
+    val spokenText: String = text,
+    val route: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 data class ApprovalItem(
     val id: String,
-    val tier: String,
     val action: String,
     val target: String,
-    val diffSummary: String,
-    val sig: String,
-    val expiresMs: Long
+    val tier: String,
+    val summary: String
 )
 
-data class ReceiptItem(
-    val id: Long,
-    val action: String,
-    val target: String,
+data class EcosystemItem(
+    val id: String,
+    val name: String,
     val status: String,
-    val tsMs: Long
+    val host: String,
+    val detail: String
 )
 
 data class MemoryItem(
-    val id: Long,
+    val id: String,
     val kind: String,
     val title: String,
     val body: String
 )
 
-data class IntentItem(
-    val id: String,
-    val trigger: String,
-    val action: String
-)
-
-data class RoutineItem(
+data class StandingIntentItem(
     val id: String,
     val name: String,
-    val schedule: String,
+    val triggerText: String,
+    val actionText: String,
     val enabled: Boolean
 )
 
-data class LlmProviderItem(
-    val name: String,
-    val model: String,
-    val ready: Boolean,
-    val tier: Int
-)
-
-data class MissionJobItem(
+data class ReceiptItem(
     val id: String,
-    val state: String,
-    val attempt: Int,
-    val result: String
-)
-
-data class EcosystemProjectItem(
-    val name: String,
-    val status: String,
-    val ok: Boolean,
-    val detail: String
-)
-
-data class GrowthSummary(
-    val seoScore: Int = 0,
-    val geoScore: Int = 0,
-    val targetUrl: String = "kmjtechno.com",
-    val mailCount: Int = 0,
-    val kristiEmail: String = "kristi@kmjtechno.com"
+    val action: String,
+    val target: String,
+    val tier: String,
+    val status: String
 )
 
 data class HostVitals(
-    val cpuLoad1m: Double = 0.0,
-    val memUsedPct: Int = 0,
-    val uptimeHours: Double = 0.0
+    val cpuLoad: String = "--",
+    val ramPct: String = "--",
+    val diskPct: String = "--",
+    val uptime: String = "--",
+    val siteUp: Boolean? = null,
+    val alertsCount: Int = 0,
+    val mutedUntil: String = "",
+    val version: String = "v7.0.0",
+    val modelFabricProvider: String = "ModelFabric Ready",
+    val pendingApprovals: Int = 0
 )
 
-data class EcosystemSummary(
-    val healthyCount: Int = 0,
-    val totalCount: Int = 8,
-    val projects: List<EcosystemProjectItem> = emptyList()
+data class AndroidUpdateInfo(
+    val versionCode: Int = 700,
+    val versionName: String = "7.0.0",
+    val releaseNotes: String = "",
+    val apkReady: Boolean = false,
+    val sizeBytes: Long = 0L,
+    val sha256: String = ""
 )
 
-data class SupremeStatus(
-    val healthScore: Int = 100,
-    val autoHealedCount: Int = 0,
-    val escalationsCount: Int = 0
+data class TtsFetchResult(
+    val ok: Boolean,
+    val bytes: ByteArray? = null,
+    val provider: String = "",
+    val httpCode: Int = 0,
+    val error: String = ""
 )
 
-data class KristiState(
-    val version: String = "v6.2.0",
-    val aiReady: Boolean = false,
-    val mutedUntil: Long = 0L,
-    val host: HostVitals = HostVitals(),
-    val ecosystem: EcosystemSummary = EcosystemSummary(),
-    val supreme: SupremeStatus = SupremeStatus(),
-    val growth: GrowthSummary = GrowthSummary(),
-    val jobs: List<MissionJobItem> = emptyList(),
+data class VoiceDiagnostics(
+    val stateLabel: String = "Voice Idle",
+    val lastEngine: String = "Not tested yet",
+    val mediaVolumePct: Int = 100,
+    val ttsReady: Boolean = false,
+    val lastError: String = ""
+)
+
+data class KristiUiState(
+    val serverUrl: String = "https://kristi.kmjtechno.com",
+    val hasSession: Boolean = false,
+    val isConnecting: Boolean = false,
+    val authError: String? = null,
+    val selectedTab: Int = 0, // 0=Voice/Chat, 1=Fleet/Ops, 2=Approvals, 3=Brain, 4=Settings/OTA
+    val persona: String = "swara",
+    val autoSpeak: Boolean = true,
+    val continuousVoice: Boolean = false,
+    val isListening: Boolean = false,
+    val isThinking: Boolean = false,
+    val isSpeaking: Boolean = false,
+    val partialTranscript: String = "",
+    val voiceStatus: String = "Tap mic to speak with Kristi",
+    val voiceDiag: VoiceDiagnostics = VoiceDiagnostics(),
+    val messages: List<ChatMessage> = emptyList(),
+    val vitals: HostVitals = HostVitals(),
     val approvals: List<ApprovalItem> = emptyList(),
     val receipts: List<ReceiptItem> = emptyList(),
+    val ecosystem: List<EcosystemItem> = emptyList(),
     val memories: List<MemoryItem> = emptyList(),
-    val intents: List<IntentItem> = emptyList(),
-    val routines: List<RoutineItem> = emptyList(),
-    val llmPool: List<LlmProviderItem> = emptyList()
-)
-
-data class ChatReply(
-    val mode: String,
-    val route: String,
-    val reply: String,
-    val spokenReply: String
-)
-
-data class BriefingReply(
-    val summary: String,
-    val spokenReply: String
+    val intents: List<StandingIntentItem> = emptyList(),
+    val updateInfo: AndroidUpdateInfo? = null,
+    val updateAvailable: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val downloadProgress: Int = 0,
+    val otaMessage: String? = null,
+    val toastMessage: String? = null
 )

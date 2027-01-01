@@ -4,10 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Official locked KMJ TECHNO Red (#FF1837 / #E50024) + Graphite (#48515C) K Emblem -->
     <path
-        android:fillColor="#E11D48"
-        android:pathData="M34,28h10v52h-10z" />
+        android:fillColor="#FF1837"
+        android:pathData="M30,26h12v56h-12z" />
     <path
-        android:fillColor="#14B8A6"
-        android:pathData="M46,54l22,-26h12l-22,26l23,26h-12z" />
+        android:fillColor="#E50024"
+        android:pathData="M42,52L68,26h14L54,54z" />
+    <path
+        android:fillColor="#48515C"
+        android:pathData="M44,54L68,82h14L56,52z" />
+    <path
+        android:fillColor="#FF1837"
+        android:pathData="M30,74h16v8h-16z" />
 </vector>

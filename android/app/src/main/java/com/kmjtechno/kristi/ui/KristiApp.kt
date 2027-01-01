@@ -1,12 +1,5 @@
 package com.kmjtechno.kristi.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,481 +19,332 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kmjtechno.kristi.data.ApprovalItem
+import com.kmjtechno.kristi.BuildConfig
 import com.kmjtechno.kristi.data.ChatMessage
-import com.kmjtechno.kristi.ui.theme.KristiAmber
-import com.kmjtechno.kristi.ui.theme.KristiBg
-import com.kmjtechno.kristi.ui.theme.KristiBorder
-import com.kmjtechno.kristi.ui.theme.KristiInk
-import com.kmjtechno.kristi.ui.theme.KristiMute
-import com.kmjtechno.kristi.ui.theme.KristiRed
-import com.kmjtechno.kristi.ui.theme.KristiSurface
-import com.kmjtechno.kristi.ui.theme.KristiSurfaceAlt
-import com.kmjtechno.kristi.ui.theme.KristiTeal
-
-@Composable
-fun KmjLogoMark(size: Dp = 36.dp) {
-    Canvas(modifier = Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        // Crimson left pillar of K
-        val leftBar = Path().apply {
-            moveTo(w * 0.14f, h * 0.14f)
-            lineTo(w * 0.36f, h * 0.14f)
-            lineTo(w * 0.36f, h * 0.86f)
-            lineTo(w * 0.14f, h * 0.86f)
-            close()
-        }
-        drawPath(leftBar, color = KristiRed)
-
-        // Upper metallic/white chevron arm
-        val upperArm = Path().apply {
-            moveTo(w * 0.40f, h * 0.50f)
-            lineTo(w * 0.72f, h * 0.14f)
-            lineTo(w * 0.90f, h * 0.14f)
-            lineTo(w * 0.56f, h * 0.52f)
-            close()
-        }
-        drawPath(upperArm, color = Color(0xFFE2E8F0))
-
-        // Lower crimson-teal dynamic arm
-        val lowerArm = Path().apply {
-            moveTo(w * 0.40f, h * 0.50f)
-            lineTo(w * 0.58f, h * 0.50f)
-            lineTo(w * 0.90f, h * 0.86f)
-            lineTo(w * 0.70f, h * 0.86f)
-            close()
-        }
-        drawPath(lowerArm, color = KristiRed)
-    }
-}
+import com.kmjtechno.kristi.data.KristiUiState
+import com.kmjtechno.kristi.ui.theme.KmjAmber
+import com.kmjtechno.kristi.ui.theme.KmjBg
+import com.kmjtechno.kristi.ui.theme.KmjBorder
+import com.kmjtechno.kristi.ui.theme.KmjBorderStrong
+import com.kmjtechno.kristi.ui.theme.KmjGreen
+import com.kmjtechno.kristi.ui.theme.KmjHeaderBg
+import com.kmjtechno.kristi.ui.theme.KmjInk
+import com.kmjtechno.kristi.ui.theme.KmjMute
+import com.kmjtechno.kristi.ui.theme.KmjMuteLight
+import com.kmjtechno.kristi.ui.theme.KmjOwnerHeader
+import com.kmjtechno.kristi.ui.theme.KmjRed
+import com.kmjtechno.kristi.ui.theme.KmjRedActive
+import com.kmjtechno.kristi.ui.theme.KmjRedBorder
+import com.kmjtechno.kristi.ui.theme.KmjRedDeep
+import com.kmjtechno.kristi.ui.theme.KmjSurface
+import com.kmjtechno.kristi.ui.theme.KmjSurfaceAlt
+import com.kmjtechno.kristi.ui.theme.KmjSurfaceCard
 
 @Composable
 fun KristiApp(
     vm: KristiViewModel,
     onRequestMicPermission: (() -> Unit) -> Unit
 ) {
-    val ui by vm.ui.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
+    val state by vm.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(ui.toastMessage) {
-        val m = ui.toastMessage ?: return@LaunchedEffect
-        snackbar.showSnackbar(m)
-        vm.clearToast()
+    LaunchedEffect(state.toastMessage) {
+        state.toastMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.clearToast()
+        }
     }
 
-    if (!ui.unlocked) {
-        SuperAdminGateScreen(
-            initialUrl = ui.serverUrl,
-            loading = ui.loading,
-            snackbar = snackbar,
-            onUnlock = { url, code -> vm.unlock(url, code) }
+    if (!state.hasSession) {
+        SuperAdminLockScreen(
+            initialUrl = state.serverUrl,
+            isConnecting = state.isConnecting,
+            error = state.authError,
+            onConnect = { url, token -> vm.login(url, token) }
         )
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(KristiBg)) {
-        Scaffold(
-            containerColor = KristiBg,
-            snackbarHost = { SnackbarHost(snackbar) },
-            topBar = {
-                KristiTopBar(
-                    version = ui.state.version,
-                    aiReady = ui.state.aiReady,
-                    autoSpeak = ui.autoSpeak,
-                    speaking = ui.speaking,
-                    loading = ui.loading,
-                    onToggleAutoSpeak = { vm.toggleAutoSpeak() },
-                    onStopSpeaking = { vm.stopVoiceNow() },
-                    onRefresh = { vm.refreshState() },
-                    onLock = { vm.lockApp() }
-                )
-            },
-            bottomBar = {
-                NavigationBar(
-                    containerColor = KristiSurface,
-                    tonalElevation = 0.dp
-                ) {
-                    NavigationBarItem(
-                        selected = ui.activeTab == AppTab.CHAT,
-                        onClick = { vm.selectTab(AppTab.CHAT) },
-                        icon = { Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Chat") },
-                        label = { Text("Chat") }
-                    )
-                    NavigationBarItem(
-                        selected = ui.activeTab == AppTab.CONTROL,
-                        onClick = { vm.selectTab(AppTab.CONTROL) },
-                        icon = { Icon(Icons.Rounded.Settings, contentDescription = "Control") },
-                        label = { Text("Control") }
-                    )
-                    NavigationBarItem(
-                        selected = ui.activeTab == AppTab.APPROVALS,
-                        onClick = { vm.selectTab(AppTab.APPROVALS) },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (ui.state.approvals.isNotEmpty()) {
-                                        Badge(containerColor = KristiRed) {
-                                            Text("${ui.state.approvals.size}", color = Color.White)
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Shield, contentDescription = "Approvals")
-                            }
-                        },
-                        label = { Text("Approvals") }
-                    )
-                    NavigationBarItem(
-                        selected = ui.activeTab == AppTab.MEMORY,
-                        onClick = { vm.selectTab(AppTab.MEMORY) },
-                        icon = { Icon(Icons.Rounded.Memory, contentDescription = "Memory") },
-                        label = { Text("Memory") }
-                    )
-                }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                when (ui.activeTab) {
-                    AppTab.CHAT -> ChatTab(
-                        ui = ui,
-                        onSend = { vm.sendChat(it) },
-                        onOpenVoice = { onRequestMicPermission { vm.openLiveVoice() } },
-                        onBriefing = { vm.triggerBriefing() },
-                        onEcoScan = { vm.triggerEcosystemScan() },
-                        onSupreme = { vm.triggerSupremeCycle() },
-                        onToggleDeep = { vm.toggleDeepAgent() },
-                        onSpeakMsg = { vm.speakMessage(it) },
-                        onStopSpeak = { vm.stopVoiceNow() },
-                        onClearChat = { vm.clearChat() }
-                    )
-
-                    AppTab.CONTROL -> ControlTab(
-                        ui = ui,
-                        onSupreme = { vm.triggerSupremeCycle() },
-                        onEcoScan = { vm.triggerEcosystemScan() },
-                        onGrowthAudit = { vm.triggerGrowthAudit() },
-                        onDream = { vm.triggerDream() },
-                        onAddMission = { vm.addMission(it) },
-                        onProposeRestart = {
-                            vm.proposeTierCAction("service.restart", "kristi-service", "Native Android requested Kristi service restart")
-                        },
-                        onProposeDeploy = {
-                            vm.proposeTierCAction("prod.activate", "kmj-main-platform", "Native Android requested guarded release check")
-                        },
-                        onToggleRoutine = { id, enabled -> vm.toggleRoutine(id, enabled) },
-                        onToggleMute = { vm.toggleMute() },
-                        onToggleAutoSpeak = { vm.toggleAutoSpeak() },
-                        onToggleVoiceLang = { vm.toggleVoiceLang() },
-                        onToggleVoicePersona = { vm.toggleVoicePersona() },
-                        onTestVoice = { vm.testVoice() }
-                    )
-
-                    AppTab.APPROVALS -> ApprovalsTab(
-                        approvals = ui.state.approvals,
-                        receipts = ui.state.receipts,
-                        onApprove = { vm.approveItem(it) },
-                        onReject = { vm.rejectItem(it) }
-                    )
-
-                    AppTab.MEMORY -> MemoryTab(
-                        ui = ui,
-                        onSearch = { vm.searchMemory(it) },
-                        onSaveMemory = { t, b -> vm.saveMemory(t, b) },
-                        onDeleteMemory = { vm.deleteMemory(it) },
-                        onAddIntent = { trig, act -> vm.addIntent(trig, act) },
-                        onCancelIntent = { vm.cancelIntent(it) }
-                    )
-                }
-            }
-        }
-
-        if (ui.liveVoiceOpen) {
-            LiveVoiceOverlay(
-                mode = ui.voiceMode,
-                caption = ui.voiceCaption,
-                rms = ui.voiceRms,
-                voiceLang = ui.voiceLang,
-                onTapOrb = { onRequestMicPermission { vm.startVoiceListening() } },
-                onToggleLang = { vm.toggleVoiceLang() },
-                onStop = { vm.stopVoiceNow() },
-                onClose = { vm.closeLiveVoice() }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SuperAdminGateScreen(
-    initialUrl: String,
-    loading: Boolean,
-    snackbar: SnackbarHostState,
-    onUnlock: (String, String) -> Unit
-) {
-    var serverUrl by remember { mutableStateOf(initialUrl) }
-    var code by remember { mutableStateOf("") }
-
     Scaffold(
-        containerColor = KristiBg,
-        snackbarHost = { SnackbarHost(snackbar) }
-    ) { pad ->
-        Column(
+        containerColor = KmjBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KmjHeaderBg)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Exact Locked Top-Left KMJ TECHNO Header Lockup
+                    OfficialKmjHeaderLockup(subtitle = "INNOVATE | BUILD | SCALE")
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusBadge(
+                            text = if (state.vitals.siteUp == false) "ALERT" else "LIVE",
+                            color = if (state.vitals.siteUp == false) KmjRed else KmjGreen
+                        )
+                        IconButton(
+                            onClick = { vm.refreshAll() },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(KmjSurfaceCard)
+                                .border(1.dp, KmjBorderStrong, RoundedCornerShape(8.dp))
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Sync", tint = KmjInk, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // Auto-Update Banner (only shown when newer APK is staged on KMJ-elite)
+                if (state.updateAvailable && state.updateInfo != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF240B10))
+                            .border(1.dp, KmjRedBorder)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Update v${state.updateInfo!!.versionName} available",
+                            color = KmjInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Button(
+                            onClick = { vm.downloadAndInstallUpdate() },
+                            colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("Update Now", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                }
+                HorizontalDivider(color = KmjBorderStrong, thickness = 1.dp)
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = KmjHeaderBg,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .border(width = 1.dp, color = KmjBorderStrong)
+                    .navigationBarsPadding()
+            ) {
+                val tabs = listOf(
+                    Triple(0, "Voice", Icons.Default.GraphicEq),
+                    Triple(1, "Fleet", Icons.Default.Dns),
+                    Triple(2, if (state.approvals.isNotEmpty()) "Gate (${state.approvals.size})" else "Gate", Icons.Default.Shield),
+                    Triple(3, "Brain", Icons.Default.Memory),
+                    Triple(4, "System", Icons.Default.Settings)
+                )
+                tabs.forEach { (idx, label, icon) ->
+                    val selected = state.selectedTab == idx
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { vm.selectTab(idx) },
+                        icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                        label = { Text(label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = KmjRedActive,
+                            selectedTextColor = KmjInk,
+                            unselectedIconColor = KmjMute,
+                            unselectedTextColor = KmjMute,
+                            indicatorColor = KmjSurfaceCard
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad)
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(padding)
+                .background(KmjBg)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(KristiSurfaceAlt, KristiBg)))
-                    .border(1.5.dp, KristiRed.copy(alpha = 0.8f), RoundedCornerShape(24.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                KmjLogoMark(size = 54.dp)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("KMJ ", fontSize = 22.sp, fontWeight = FontWeight.Black, color = KristiRed, letterSpacing = 1.sp)
-                Text("TECHNO", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = KristiInk, letterSpacing = 1.sp)
-            }
-            Text(
-                "INNOVATE  |  BUILD  |  SCALE",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 2.sp,
-                color = KristiMute
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Kristi AI · Private Super Admin Native App",
-                fontSize = 13.sp,
-                color = KristiTeal,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(26.dp))
-
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("Kristi Server URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("Super Admin Access Token") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onUnlock(serverUrl, code) }),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Spacer(Modifier.height(20.dp))
-            Button(
-                onClick = { onUnlock(serverUrl, code) },
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = KristiRed)
-            ) {
-                if (loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Text("Unlock Kristi AI", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
+            when (state.selectedTab) {
+                0 -> VoiceChatTab(state, vm, onRequestMicPermission)
+                1 -> FleetOpsTab(state, vm)
+                2 -> ApprovalsSecurityTab(state, vm)
+                3 -> BrainAutomationTab(state, vm)
+                else -> SettingsOtaTab(state, vm)
             }
         }
     }
 }
 
 @Composable
-private fun KristiTopBar(
-    version: String,
-    aiReady: Boolean,
-    autoSpeak: Boolean,
-    speaking: Boolean,
-    loading: Boolean,
-    onToggleAutoSpeak: () -> Unit,
-    onStopSpeaking: () -> Unit,
-    onRefresh: () -> Unit,
-    onLock: () -> Unit
+private fun SuperAdminLockScreen(
+    initialUrl: String,
+    isConnecting: Boolean,
+    error: String?,
+    onConnect: (String, String) -> Unit
 ) {
-    Surface(
-        color = KristiSurface,
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth().statusBarsPadding()
+    var url by remember { mutableStateOf(initialUrl) }
+    var token by remember { mutableStateOf("") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KmjBg)
+            .statusBarsPadding()
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(14.dp))
+                .background(KmjSurface)
+                .border(1.dp, KmjBorderStrong, RoundedCornerShape(14.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
+            OfficialKmjHeaderLockup(subtitle = "KRISTI AI · SUPER ADMIN GATE")
+            HorizontalDivider(color = KmjBorder, thickness = 1.dp)
+            Text(
+                text = "Owner AI Control Plane",
+                color = KmjInk,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Zero-WebView Native Android Client (v${BuildConfig.VERSION_NAME}). Enter your KMJ-elite Super Admin token to unlock full voice & ecosystem control.",
+                color = KmjMute,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Kristi Endpoint") },
+                singleLine = true,
+                colors = kmjFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text("Super Admin Token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                colors = kmjFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (!error.isNullOrBlank()) {
+                Text(text = error, color = KmjRed, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+
+            Button(
+                onClick = { onConnect(url, token) },
+                enabled = !isConnecting,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KristiBg)
-                    .border(1.dp, KristiRed.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                KmjLogoMark(size = 24.dp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("KMJ ", fontSize = 15.sp, fontWeight = FontWeight.Black, color = KristiRed)
-                    Text("Kristi AI", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = KristiInk)
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (aiReady) KristiTeal else KristiAmber)
-                    )
+                if (isConnecting) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                } else {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Unlock Kristi AI", fontWeight = FontWeight.Bold, color = Color.White)
                 }
-                Text(
-                    "KMJ TECHNO · $version",
-                    fontSize = 10.sp,
-                    letterSpacing = 0.6.sp,
-                    color = KristiMute
-                )
-            }
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = KristiTeal, strokeWidth = 2.dp)
-                Spacer(Modifier.width(6.dp))
-            }
-            if (speaking) {
-                IconButton(onClick = onStopSpeaking) {
-                    Icon(Icons.Rounded.Stop, contentDescription = "Stop Voice", tint = KristiRed)
-                }
-            } else {
-                IconButton(onClick = onToggleAutoSpeak) {
-                    Icon(
-                        if (autoSpeak) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                        contentDescription = "Auto Speak",
-                        tint = if (autoSpeak) KristiTeal else KristiMute
-                    )
-                }
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Sync", tint = KristiMute)
-            }
-            IconButton(onClick = onLock) {
-                Icon(Icons.Rounded.Lock, contentDescription = "Lock", tint = KristiMute)
             }
         }
     }
 }
 
 @Composable
-private fun ChatTab(
-    ui: KristiUiState,
-    onSend: (String) -> Unit,
-    onOpenVoice: () -> Unit,
-    onBriefing: () -> Unit,
-    onEcoScan: () -> Unit,
-    onSupreme: () -> Unit,
-    onToggleDeep: () -> Unit,
-    onSpeakMsg: (String) -> Unit,
-    onStopSpeak: () -> Unit,
-    onClearChat: () -> Unit
+private fun VoiceChatTab(
+    state: KristiUiState,
+    vm: KristiViewModel,
+    onRequestMicPermission: (() -> Unit) -> Unit
 ) {
-    var input by remember { mutableStateOf("") }
+    var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(ui.messages.size) {
-        if (ui.messages.isNotEmpty()) {
-            listState.animateScrollToItem(ui.messages.size - 1)
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.messages.lastIndex)
         }
     }
 
@@ -509,1061 +353,734 @@ private fun ChatTab(
             .fillMaxSize()
             .imePadding()
     ) {
-        // Compact 1-line status bar
-        Row(
+        // Live Voice Diagnostics + Controls Card (Locked KMJ Graphite Surface)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .background(KmjOwnerHeader)
+                .border(1.dp, KmjBorder)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "Health ${ui.state.supreme.healthScore}/100 · Eco ${ui.state.ecosystem.healthyCount}/${ui.state.ecosystem.totalCount}",
-                fontSize = 12.sp,
-                color = KristiMute
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = ui.deepAgent,
-                    onClick = onToggleDeep,
-                    label = { Text(if (ui.deepAgent) "Deep: ON" else "Deep: OFF", fontSize = 11.sp) }
-                )
-                if (ui.messages.isNotEmpty()) {
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = onClearChat, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("Clear", fontSize = 12.sp, color = KristiMute)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.voiceStatus,
+                        color = if (state.isListening || state.isSpeaking) KmjRed else KmjInk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Engine: ${state.voiceDiag.lastEngine} · Media Vol: ${state.voiceDiag.mediaVolumePct}%",
+                        color = if (state.voiceDiag.mediaVolumePct == 0) KmjAmber else KmjMute,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { vm.testVoice() },
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(Icons.Default.VolumeUp, contentDescription = null, tint = KmjInk, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Test Voice", color = KmjInk, fontSize = 11.sp)
+                    }
+                    if (state.isSpeaking) {
+                        Button(
+                            onClick = { vm.stopSpeaking() },
+                            colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
+
+            if (state.voiceDiag.lastError.isNotBlank()) {
+                Text(
+                    text = "Diag: ${state.voiceDiag.lastError}",
+                    color = KmjAmber,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Persona & Mode Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SmallToggleChip(
+                    label = if (state.persona == "swara") "Swara (Hindi)" else "Neerja (EN-IN)",
+                    active = true,
+                    onClick = { vm.setPersona(if (state.persona == "swara") "neerja" else "swara") }
+                )
+                SmallToggleChip(
+                    label = if (state.autoSpeak) "Auto-Speak ON" else "Auto-Speak OFF",
+                    active = state.autoSpeak,
+                    onClick = { vm.toggleAutoSpeak() }
+                )
+                SmallToggleChip(
+                    label = if (state.continuousVoice) "Hands-Free ON" else "Hands-Free OFF",
+                    active = state.continuousVoice,
+                    onClick = { vm.toggleContinuousVoice() }
+                )
+            }
         }
 
-        if (ui.speaking && !ui.liveVoiceOpen) {
-            Surface(
-                color = KristiTeal.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, KristiTeal.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+        // Quick Founder Command Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "Morning Briefing" to "morning briefing do",
+                "8-Product Health" to "ecosystem status batao",
+                "KMJ-elite Vitals" to "server status batao",
+                "Pending Approvals" to "pending approvals dikhao",
+                "SSL & SEO Check" to "kmjtechno.com health check karo"
+            ).forEach { (label, prompt) ->
+                Surface(
+                    color = KmjSurfaceCard,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .border(1.dp, KmjBorder, RoundedCornerShape(6.dp))
+                        .clickable { vm.sendMessage(prompt) }
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = KristiTeal, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Kristi bol rahi hai...", fontSize = 12.sp, color = KristiTeal, fontWeight = FontWeight.SemiBold)
-                    }
                     Text(
-                        "STOP",
+                        text = label,
+                        color = KmjInk,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KristiRed,
-                        modifier = Modifier.clickable(onClick = onStopSpeak).padding(horizontal = 8.dp, vertical = 2.dp)
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
             }
         }
 
-        if (ui.messages.isEmpty()) {
-            // Sleek KMJ Branded Welcome Hero
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                PulsingOrb(
-                    sizeDp = 110,
-                    rms = 0.15f,
-                    activeColor = KristiRed,
-                    onClick = onOpenVoice
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Namaste! Main Kristi hoon",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = KristiInk
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "KMJ TECHNO AI · Orb tap karke boliye ya niche type karein",
-                    fontSize = 12.sp,
-                    color = KristiMute,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(22.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SuggestionCard("Live Briefing", "Server, site & alerts", Modifier.weight(1f), onBriefing)
-                    SuggestionCard("Ecosystem 8/8", "Scan all KMJ apps", Modifier.weight(1f), onEcoScan)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SuggestionCard("Supreme Cycle", "Auto-observe & heal", Modifier.weight(1f), onSupreme)
-                    SuggestionCard("ModelFabric AI", "Check free LLM pool", Modifier.weight(1f)) {
-                        onSend("modelfabric status")
-                    }
+        // Chat Transcript
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 8.dp)
+        ) {
+            items(state.messages, key = { it.id }) { msg ->
+                ChatBubble(msg = msg, onReplay = { vm.replayMessage(msg) })
+            }
+            if (state.partialTranscript.isNotBlank()) {
+                item {
+                    Text(
+                        text = "Hearing: ${state.partialTranscript}",
+                        color = KmjAmber,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(8.dp)
+                    )
                 }
             }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(ui.messages, key = { it.id }) { msg ->
-                    ChatBubble(msg = msg, onSpeak = { onSpeakMsg(msg.spokenReply) })
-                }
-                if (ui.sending) {
-                    item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = KristiTeal, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Kristi soch rahi hai...", fontSize = 13.sp, color = KristiMute)
-                        }
+            if (state.isThinking) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(8.dp)
+                    ) {
+                        CircularProgressIndicator(color = KmjRed, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Text("Kristi is thinking...", color = KmjMute, fontSize = 12.sp)
                     }
                 }
             }
         }
 
-        // Quick command chips strip when chatting
-        if (ui.messages.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                QuickPill("Briefing", onBriefing)
-                QuickPill("Status") { onSend("status") }
-                QuickPill("Ecosystem 8/8", onEcoScan)
-                QuickPill("ModelFabric") { onSend("modelfabric status") }
-                QuickPill("Pending") { onSend("/pending") }
-            }
-        }
-
-        // Floating Pill Composer
-        Surface(
-            color = KristiSurfaceAlt,
-            shape = RoundedCornerShape(28.dp),
-            border = BorderStroke(1.dp, KristiBorder),
+        // Input + Native Mic Bar
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onOpenVoice) {
-                    Icon(Icons.Rounded.Mic, contentDescription = "Voice", tint = KristiMute)
-                }
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("Kristi se kuch bhi puchho...", color = KristiMute, fontSize = 14.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            if (input.isNotBlank()) {
-                                onSend(input)
-                                input = ""
-                            }
-                        }
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                if (input.isBlank()) {
-                    IconButton(
-                        onClick = onOpenVoice,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(KristiTeal)
-                    ) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = "Live Voice", tint = Color(0xFF042F2E))
-                    }
-                } else {
-                    IconButton(
-                        onClick = {
-                            onSend(input)
-                            input = ""
-                        },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(KristiRed)
-                    ) {
-                        Icon(Icons.Rounded.Send, contentDescription = "Send", tint = Color.White)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickPill(label: String, onClick: () -> Unit) {
-    Surface(
-        color = KristiSurface,
-        border = BorderStroke(1.dp, KristiBorder),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            label,
-            fontSize = 11.sp,
-            color = KristiInk,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        )
-    }
-}
-
-@Composable
-private fun SuggestionCard(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = KristiSurface),
-        border = BorderStroke(1.dp, KristiBorder)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KristiInk)
-            Spacer(Modifier.height(3.dp))
-            Text(subtitle, fontSize = 12.sp, color = KristiMute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun ChatBubble(msg: ChatMessage, onSpeak: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            color = if (msg.isUser) KristiRed else KristiSurface,
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (msg.isUser) 18.dp else 4.dp,
-                bottomEnd = if (msg.isUser) 4.dp else 18.dp
-            ),
-            border = if (msg.isUser) null else BorderStroke(1.dp, KristiBorder),
-            modifier = Modifier.widthIn(max = 315.dp)
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    msg.text,
-                    fontSize = 14.sp,
-                    color = if (msg.isUser) Color.White else KristiInk,
-                    lineHeight = 20.sp
-                )
-                if (!msg.isUser) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onSpeak)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Icon(Icons.Rounded.VolumeUp, contentDescription = "Listen", tint = KristiTeal, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Listen", fontSize = 11.sp, color = KristiTeal, fontWeight = FontWeight.Medium)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { clipboard.setText(AnnotatedString(msg.text)) }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = KristiMute, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Copy", fontSize = 11.sp, color = KristiMute)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ControlTab(
-    ui: KristiUiState,
-    onSupreme: () -> Unit,
-    onEcoScan: () -> Unit,
-    onGrowthAudit: () -> Unit,
-    onDream: () -> Unit,
-    onAddMission: (String) -> Unit,
-    onProposeRestart: () -> Unit,
-    onProposeDeploy: () -> Unit,
-    onToggleRoutine: (String, Boolean) -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleAutoSpeak: () -> Unit,
-    onToggleVoiceLang: () -> Unit,
-    onToggleVoicePersona: () -> Unit,
-    onTestVoice: () -> Unit
-) {
-    var subTab by remember { mutableIntStateOf(0) }
-    var missionInput by remember { mutableStateOf("") }
-    val isMuted = ui.state.mutedUntil > System.currentTimeMillis()
-    val tabs = listOf("Overview", "Ecosystem", "Missions", "Growth", "AI Pool", "Routines")
-
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                .background(KmjHeaderBg)
+                .border(1.dp, KmjBorderStrong)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            tabs.forEachIndexed { idx, label ->
-                FilterChip(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    label = { Text(label, fontSize = 12.sp) }
+            // KMJ Red Mic Button
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            if (state.isListening) listOf(KmjAmber, KmjRed) else listOf(KmjRed, KmjRedDeep)
+                        )
+                    )
+                    .border(1.dp, KmjRedBorder, CircleShape)
+                    .clickable { onRequestMicPermission { vm.toggleMic() } },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (state.isListening) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = "Speak",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
                 )
             }
-        }
-        Spacer(Modifier.height(10.dp))
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            when (subTab) {
-                0 -> {
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                            border = BorderStroke(1.dp, KristiBorder),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text("KMJ-elite Host Vitals", fontWeight = FontWeight.Bold, color = KristiInk)
-                                Spacer(Modifier.height(10.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    MetricPill("CPU 1m", "%.2f".format(ui.state.host.cpuLoad1m))
-                                    MetricPill("RAM", "${ui.state.host.memUsedPct}%")
-                                    MetricPill("Health", "${ui.state.supreme.healthScore}/100")
-                                    MetricPill("Eco", "${ui.state.ecosystem.healthyCount}/${ui.state.ecosystem.totalCount}")
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = onSupreme,
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = KristiRed),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Supreme Cycle")
-                            }
-                            OutlinedButton(
-                                onClick = onEcoScan,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Scan 8/8")
-                            }
-                        }
-                    }
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                            border = BorderStroke(1.dp, KristiBorder),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Kristi Voice Studio (Native Android)", fontWeight = FontWeight.Bold, color = KristiInk)
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Auto-Speak Replies", color = KristiInk, fontSize = 14.sp)
-                                    Switch(checked = ui.autoSpeak, onCheckedChange = { onToggleAutoSpeak() })
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = onToggleVoiceLang, modifier = Modifier.weight(1f)) {
-                                        Text("Lang: ${ui.voiceLang}", fontSize = 12.sp)
-                                    }
-                                    OutlinedButton(onClick = onToggleVoicePersona, modifier = Modifier.weight(1f)) {
-                                        Text("Voice: ${ui.voicePersona.replaceFirstChar { it.uppercase() }}", fontSize = 12.sp)
-                                    }
-                                }
-                                Button(
-                                    onClick = onTestVoice,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = KristiTeal),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = Color(0xFF042F2E), modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Test Kristi Voice Now", color = Color(0xFF042F2E), fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                            border = BorderStroke(1.dp, KristiBorder),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Super Admin Operations (Tier C Guarded)", fontWeight = FontWeight.Bold, color = KristiInk)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = onProposeRestart, modifier = Modifier.weight(1f)) {
-                                        Text("Restart Kristi", fontSize = 12.sp)
-                                    }
-                                    OutlinedButton(onClick = onProposeDeploy, modifier = Modifier.weight(1f)) {
-                                        Text("Release Check", fontSize = 12.sp)
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = onDream, modifier = Modifier.weight(1f)) {
-                                        Text("Dream Sync", fontSize = 12.sp)
-                                    }
-                                    OutlinedButton(onClick = onToggleMute, modifier = Modifier.weight(1f)) {
-                                        Text(if (isMuted) "Unmute Alerts" else "Mute 60m", fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                placeholder = { Text("Command Kristi in Hindi / English...", color = KmjMute, fontSize = 13.sp) },
+                singleLine = true,
+                colors = kmjFieldColors(),
+                modifier = Modifier.weight(1f)
+            )
 
-                1 -> {
-                    item {
-                        Button(
-                            onClick = onEcoScan,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = KristiRed),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Run Live 8/8 Ecosystem Scan")
-                        }
+            IconButton(
+                onClick = {
+                    if (inputText.isNotBlank()) {
+                        vm.sendMessage(inputText, fromVoice = false)
+                        inputText = ""
                     }
-                    if (ui.state.ecosystem.projects.isEmpty()) {
-                        item {
-                            Text(
-                                "Ecosystem: ${ui.state.ecosystem.healthyCount}/${ui.state.ecosystem.totalCount} healthy. Tap Scan above for per-app details.",
-                                color = KristiMute,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                    } else {
-                        items(ui.state.ecosystem.projects) { proj ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                                border = BorderStroke(1.dp, if (proj.ok) KristiBorder else KristiRed),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(proj.name, fontWeight = FontWeight.SemiBold, color = KristiInk)
-                                        if (proj.detail.isNotBlank()) {
-                                            Text(proj.detail, fontSize = 12.sp, color = KristiMute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    Text(
-                                        proj.status.uppercase(),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (proj.ok) KristiTeal else KristiRed
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                2 -> {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = missionInput,
-                                onValueChange = { missionInput = it },
-                                placeholder = { Text("Queue mission (e.g. status, fleet)...") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    onAddMission(missionInput)
-                                    missionInput = ""
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = KristiRed)
-                            ) {
-                                Text("Add")
-                            }
-                        }
-                    }
-                    if (ui.state.jobs.isEmpty()) {
-                        item { Text("No recent mission jobs.", color = KristiMute, modifier = Modifier.padding(8.dp)) }
-                    } else {
-                        items(ui.state.jobs, key = { it.id }) { j ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                                border = BorderStroke(1.dp, KristiBorder),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(j.id, fontWeight = FontWeight.SemiBold, color = KristiInk, fontSize = 13.sp)
-                                        Text(j.state.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KristiTeal)
-                                    }
-                                    if (j.result.isNotBlank()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(j.result, fontSize = 12.sp, color = KristiMute, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                3 -> {
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                            border = BorderStroke(1.dp, KristiBorder),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text("SEO & GEO Intelligence · ${ui.state.growth.targetUrl}", fontWeight = FontWeight.Bold, color = KristiInk)
-                                Spacer(Modifier.height(12.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                    MetricPill("SEO Score", "${ui.state.growth.seoScore}/100")
-                                    MetricPill("GEO Score", "${ui.state.growth.geoScore}/100")
-                                    MetricPill("Mail Outbox", "${ui.state.growth.mailCount}")
-                                }
-                                Spacer(Modifier.height(14.dp))
-                                Button(
-                                    onClick = onGrowthAudit,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = KristiRed),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text("Run Live SEO / GEO Audit")
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Text("Kristi Desk: ${ui.state.growth.kristiEmail}", fontSize = 12.sp, color = KristiMute)
-                            }
-                        }
-                    }
-                }
-
-                4 -> {
-                    if (ui.state.llmPool.isEmpty()) {
-                        item { Text("Syncing 13-Tier Free Cloud LLM Pool...", color = KristiMute, modifier = Modifier.padding(16.dp)) }
-                    } else {
-                        items(ui.state.llmPool) { p ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                                border = BorderStroke(1.dp, KristiBorder),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Tier ${p.tier} · ${p.name}", fontWeight = FontWeight.SemiBold, color = KristiInk)
-                                        if (p.model.isNotBlank()) {
-                                            Text(p.model, fontSize = 12.sp, color = KristiMute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    Text(
-                                        if (p.ready) "READY" else "OFF",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (p.ready) KristiTeal else KristiMute
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                5 -> {
-                    if (ui.state.routines.isEmpty()) {
-                        item { Text("No scheduled routines configured.", color = KristiMute, modifier = Modifier.padding(16.dp)) }
-                    } else {
-                        items(ui.state.routines, key = { it.id }) { r ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                                border = BorderStroke(1.dp, KristiBorder),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(r.name, fontWeight = FontWeight.SemiBold, color = KristiInk)
-                                        if (r.schedule.isNotBlank()) {
-                                            Text(r.schedule, fontSize = 12.sp, color = KristiMute)
-                                        }
-                                    }
-                                    Switch(
-                                        checked = r.enabled,
-                                        onCheckedChange = { onToggleRoutine(r.id, it) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KmjSurfaceCard)
+                    .border(1.dp, KmjBorderStrong, RoundedCornerShape(8.dp))
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = KmjInk, modifier = Modifier.size(20.dp))
             }
         }
     }
 }
 
 @Composable
-private fun MetricPill(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = KristiTeal)
-        Text(label, fontSize = 11.sp, color = KristiMute)
+private fun ChatBubble(msg: ChatMessage, onReplay: () -> Unit) {
+    val isUser = msg.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isUser) Color(0xFF1F0D12) else KmjSurfaceCard)
+                .border(1.dp, if (isUser) KmjRedBorder else KmjBorder, RoundedCornerShape(10.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isUser) "FOUNDER" else "KRISTI AI",
+                    color = if (isUser) KmjRed else KmjMuteLight,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                if (!isUser) {
+                    Icon(
+                        imageVector = Icons.Default.VolumeUp,
+                        contentDescription = "Replay voice",
+                        tint = KmjMuteLight,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { onReplay() }
+                    )
+                }
+            }
+            Text(text = msg.text, color = KmjInk, fontSize = 13.5.sp, lineHeight = 19.sp)
+        }
     }
 }
 
 @Composable
-private fun ApprovalsTab(
-    approvals: List<ApprovalItem>,
-    receipts: List<com.kmjtechno.kristi.data.ReceiptItem>,
-    onApprove: (ApprovalItem) -> Unit,
-    onReject: (String) -> Unit
-) {
+private fun FleetOpsTab(state: KristiUiState, vm: KristiViewModel) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Pending Tier C Approvals (${approvals.size})", fontWeight = FontWeight.Bold, color = KristiInk)
-        }
-        if (approvals.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                    border = BorderStroke(1.dp, KristiBorder),
-                    shape = RoundedCornerShape(14.dp)
+            SectionCard(title = "KMJ-ELITE PRODUCTION VITALS") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("No pending approvals. KMJ ecosystem is clear.", color = KristiMute, modifier = Modifier.padding(16.dp))
+                    MetricTile("CPU Load", state.vitals.cpuLoad, Modifier.weight(1f))
+                    MetricTile("RAM", state.vitals.ramPct, Modifier.weight(1f))
+                    MetricTile("Disk", state.vitals.diskPct, Modifier.weight(1f))
                 }
-            }
-        } else {
-            items(approvals, key = { it.id }) { a ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                    border = BorderStroke(1.dp, KristiAmber),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("[Tier ${a.tier}] ${a.action}", fontWeight = FontWeight.Bold, color = KristiInk)
-                        Text("Target: ${a.target}", fontSize = 12.sp, color = KristiTeal)
-                        if (a.diffSummary.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(a.diffSummary, fontSize = 12.sp, color = KristiMute)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { onApprove(a) },
-                                colors = ButtonDefaults.buttonColors(containerColor = KristiTeal),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Approve", color = Color(0xFF042F2E))
-                            }
-                            OutlinedButton(
-                                onClick = { onReject(a.id) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Reject", color = KristiRed)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (receipts.isNotEmpty()) {
-            item {
                 Spacer(Modifier.height(8.dp))
-                Text("Recent Action Receipts", fontWeight = FontWeight.Bold, color = KristiInk)
-            }
-            items(receipts.take(10), key = { it.id }) { r ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                    border = BorderStroke(1.dp, KristiBorder),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.action, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KristiInk)
-                            Text(r.target, fontSize = 11.sp, color = KristiMute)
-                        }
-                        Text(r.status.uppercase(), fontSize = 11.sp, color = KristiTeal, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryTab(
-    ui: KristiUiState,
-    onSearch: (String) -> Unit,
-    onSaveMemory: (String, String) -> Unit,
-    onDeleteMemory: (Long) -> Unit,
-    onAddIntent: (String, String) -> Unit,
-    onCancelIntent: (String) -> Unit
-) {
-    var subTab by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var showAddMem by remember { mutableStateOf(false) }
-    var showAddIntent by remember { mutableStateOf(false) }
-    var newTitle by remember { mutableStateOf("") }
-    var newBody by remember { mutableStateOf("") }
-    var newTrigger by remember { mutableStateOf("") }
-    var newAction by remember { mutableStateOf("") }
-    val displayList = ui.memorySearchResults ?: ui.state.memories
-
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Memories (${ui.state.memories.size})") }, modifier = Modifier.weight(1f))
-            FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Standing Intents (${ui.state.intents.size})") }, modifier = Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
-
-        if (subTab == 0) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        if (it.isBlank()) onSearch("")
-                    },
-                    placeholder = { Text("Search Kristi FTS5 Memory...") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    trailingIcon = {
-                        IconButton(onClick = { onSearch(query) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search")
-                        }
-                    }
+                Text(
+                    text = "Uptime: ${state.vitals.uptime} · Alerts: ${state.vitals.alertsCount} · ${state.vitals.modelFabricProvider}",
+                    color = KmjMute,
+                    fontSize = 11.sp
                 )
-                Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = { showAddMem = true },
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(KristiRed)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add Memory", tint = Color.White)
+                    OutlinedButton(
+                        onClick = { vm.toggleMute(60) },
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.NotificationsOff, contentDescription = null, tint = KmjInk, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Mute 60m", color = KmjInk, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { vm.refreshAll() },
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sync Fleet", color = Color.White, fontSize = 12.sp)
+                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+        }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(displayList, key = { it.id }) { m ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                        border = BorderStroke(1.dp, KristiBorder),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(m.title, fontWeight = FontWeight.SemiBold, color = KristiInk)
-                                Spacer(Modifier.height(3.dp))
-                                Text(m.body, fontSize = 13.sp, color = KristiMute)
-                            }
-                            IconButton(onClick = { onDeleteMemory(m.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = KristiMute)
-                            }
-                        }
-                    }
+        item {
+            Text(
+                text = "KMJ 8-PRODUCT ECOSYSTEM (${state.ecosystem.size})",
+                color = KmjMuteLight,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+
+        if (state.ecosystem.isEmpty()) {
+            item {
+                SectionCard(title = "Syncing Fleet") {
+                    Text("Tap Sync Fleet above to load live status for all 8 KMJ products.", color = KmjMute, fontSize = 12.sp)
                 }
             }
         } else {
-            Button(
-                onClick = { showAddIntent = true },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = KristiRed),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Arm New Standing Intent (0-Token)")
+            items(state.ecosystem, key = { it.id }) { prod ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KmjSurfaceCard)
+                        .border(1.dp, KmjBorder, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(prod.name, color = KmjInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${prod.host} · ${prod.detail}", color = KmjMute, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    val healthy = prod.status.uppercase() in setOf("ONLINE", "UP", "READY", "ACTIVE", "OK", "PRODUCTION")
+                    StatusBadge(text = prod.status.uppercase(), color = if (healthy) KmjGreen else KmjAmber)
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(ui.state.intents, key = { it.id }) { intent ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = KristiSurface),
-                        border = BorderStroke(1.dp, KristiBorder),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+        }
+    }
+}
+
+@Composable
+private fun ApprovalsSecurityTab(state: KristiUiState, vm: KristiViewModel) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                text = "PENDING TIER-C HMAC APPROVALS (${state.approvals.size})",
+                color = KmjMuteLight,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+
+        if (state.approvals.isEmpty()) {
+            item {
+                SectionCard(title = "All Clear") {
+                    Text("No pending high-risk actions waiting for Super Admin approval.", color = KmjMute, fontSize = 12.sp)
+                }
+            }
+        } else {
+            items(state.approvals, key = { it.id }) { ap ->
+                SectionCard(title = "${ap.action} · TIER ${ap.tier}") {
+                    Text("Target: ${ap.target}", color = KmjMuteLight, fontSize = 12.sp)
+                    if (ap.summary.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(ap.summary, color = KmjInk, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vm.decideApproval(ap.id, true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = KmjGreen),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("When: ${intent.trigger}", fontWeight = FontWeight.SemiBold, color = KristiTeal, fontSize = 13.sp)
-                                Spacer(Modifier.height(2.dp))
-                                Text("Do: ${intent.action}", fontSize = 13.sp, color = KristiInk)
-                            }
-                            IconButton(onClick = { onCancelIntent(intent.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = KristiMute)
-                            }
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Approve", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.decideApproval(ap.id, false) },
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, tint = KmjRed, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reject", color = KmjRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                 }
             }
         }
-    }
 
-    if (showAddMem) {
-        AlertDialog(
-            onDismissRequest = { showAddMem = false },
-            title = { Text("Save to Kristi Memory") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newTitle, onValueChange = { newTitle = it }, label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(value = newBody, onValueChange = { newBody = it }, label = { Text("Fact / Rule") })
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveMemory(newTitle, newBody)
-                    newTitle = ""
-                    newBody = ""
-                    showAddMem = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showAddMem = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showAddIntent) {
-        AlertDialog(
-            onDismissRequest = { showAddIntent = false },
-            title = { Text("Arm Standing Intent") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newTrigger, onValueChange = { newTrigger = it }, label = { Text("Trigger phrase") }, singleLine = true)
-                    OutlinedTextField(value = newAction, onValueChange = { newAction = it }, label = { Text("Action to execute") })
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onAddIntent(newTrigger, newAction)
-                    newTrigger = ""
-                    newAction = ""
-                    showAddIntent = false
-                }) { Text("Arm") }
-            },
-            dismissButton = { TextButton(onClick = { showAddIntent = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable
-private fun LiveVoiceOverlay(
-    mode: VoiceMode,
-    caption: String,
-    rms: Float,
-    voiceLang: String,
-    onTapOrb: () -> Unit,
-    onToggleLang: () -> Unit,
-    onStop: () -> Unit,
-    onClose: () -> Unit
-) {
-    val activeColor = when (mode) {
-        VoiceMode.LISTENING -> KristiTeal
-        VoiceMode.THINKING -> KristiAmber
-        VoiceMode.SPEAKING -> KristiRed
-        VoiceMode.IDLE -> KristiMute
-    }
-    val statusLabel = when (mode) {
-        VoiceMode.LISTENING -> "LISTENING ($voiceLang)..."
-        VoiceMode.THINKING -> "KRISTI SOCH RAHI HAI..."
-        VoiceMode.SPEAKING -> "KRISTI BOL RAHI HAI..."
-        VoiceMode.IDLE -> "TAP ORB TO SPEAK"
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KristiBg.copy(alpha = 0.97f))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(24.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KmjLogoMark(size = 24.dp)
-                Spacer(Modifier.width(8.dp))
-                FilterChip(
-                    selected = true,
-                    onClick = onToggleLang,
-                    label = { Text(voiceLang) }
-                )
-            }
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close Voice", tint = KristiInk)
-            }
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        item {
             Text(
-                statusLabel,
-                fontSize = 13.sp,
+                text = "RECENT ACTION RECEIPTS (${state.receipts.size})",
+                color = KmjMuteLight,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = activeColor
-            )
-            Spacer(Modifier.height(28.dp))
-            PulsingOrb(
-                sizeDp = 160,
-                rms = if (mode == VoiceMode.LISTENING) rms else if (mode == VoiceMode.SPEAKING) 0.45f else 0.1f,
-                activeColor = activeColor,
-                onClick = onTapOrb
-            )
-            Spacer(Modifier.height(28.dp))
-            Text(
-                caption,
-                fontSize = 18.sp,
-                color = KristiInk,
-                textAlign = TextAlign.Center,
-                lineHeight = 26.sp,
-                modifier = Modifier.padding(horizontal = 12.dp)
+                letterSpacing = 1.sp
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            OutlinedButton(onClick = onStop, shape = RoundedCornerShape(24.dp)) {
-                Icon(Icons.Rounded.Stop, contentDescription = "Stop")
-                Spacer(Modifier.width(6.dp))
-                Text("Stop")
-            }
-            Button(
-                onClick = onTapOrb,
-                colors = ButtonDefaults.buttonColors(containerColor = KristiTeal),
-                shape = RoundedCornerShape(24.dp)
+        items(state.receipts.take(20), key = { it.id }) { r ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KmjSurface)
+                    .border(1.dp, KmjBorder, RoundedCornerShape(8.dp))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Speak", tint = Color(0xFF042F2E))
-                Spacer(Modifier.width(6.dp))
-                Text("Speak", color = Color(0xFF042F2E))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(r.action, color = KmjInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${r.target} · Tier ${r.tier}", color = KmjMute, fontSize = 11.sp)
+                }
+                StatusBadge(text = r.status.uppercase(), color = if (r.status.equals("executed", true) || r.status.equals("ok", true)) KmjGreen else KmjMuteLight)
             }
         }
     }
 }
 
 @Composable
-private fun PulsingOrb(
-    sizeDp: Int,
-    rms: Float,
-    activeColor: Color,
-    onClick: () -> Unit
-) {
-    val inf = rememberInfiniteTransition(label = "orb")
-    val basePulse by inf.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
-        label = "pulse"
-    )
-    val dynamicScale = basePulse + (rms * 0.22f)
+private fun BrainAutomationTab(state: KristiUiState, vm: KristiViewModel) {
+    var memTitle by remember { mutableStateOf("") }
+    var memBody by remember { mutableStateOf("") }
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size((sizeDp + 24).dp)
-            .clickable(onClick = onClick)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .scale(dynamicScale)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(activeColor.copy(alpha = 0.45f), KristiSurfaceAlt, KristiBg)
-                    )
+        item {
+            SectionCard(title = "ADD FOUNDER RULE TO KRISTI BRAIN") {
+                OutlinedTextField(
+                    value = memTitle,
+                    onValueChange = { memTitle = it },
+                    label = { Text("Rule Title") },
+                    singleLine = true,
+                    colors = kmjFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
                 )
-                .border(2.5.dp, activeColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            KmjLogoMark(size = (sizeDp * 0.45f).dp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = memBody,
+                    onValueChange = { memBody = it },
+                    label = { Text("Rule / Preference Detail") },
+                    colors = kmjFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        vm.addMemory(memTitle, memBody)
+                        memTitle = ""
+                        memBody = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save to SQLite FTS5 Brain", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "STANDING INTENTS (${state.intents.size})",
+                color = KmjMuteLight,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+
+        items(state.intents.take(15), key = { it.id }) { intent ->
+            SectionCard(title = intent.name) {
+                Text("Trigger: ${intent.triggerText}", color = KmjMuteLight, fontSize = 11.5.sp)
+                Text("Action: ${intent.actionText}", color = KmjInk, fontSize = 12.sp)
+            }
+        }
+
+        item {
+            Text(
+                text = "SAVED MEMORIES (${state.memories.size})",
+                color = KmjMuteLight,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+
+        items(state.memories.take(25), key = { it.id }) { m ->
+            SectionCard(title = "${m.title} (${m.kind})") {
+                Text(m.body, color = KmjMuteLight, fontSize = 12.sp, lineHeight = 17.sp)
+            }
         }
     }
 }
+
+@Composable
+private fun SettingsOtaTab(state: KristiUiState, vm: KristiViewModel) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            SectionCard(title = "IN-APP OTA AUTO-UPDATE") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                            color = KmjInk,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = state.otaMessage ?: "Private HTTPS OTA via KMJ-elite",
+                            color = KmjMute,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = KmjRed, modifier = Modifier.size(24.dp))
+                }
+
+                if (state.updateInfo?.releaseNotes?.isNotBlank() == true) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.updateInfo.releaseNotes, color = KmjMuteLight, fontSize = 11.5.sp)
+                }
+
+                if (state.isDownloadingUpdate) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { state.downloadProgress / 100f },
+                        color = KmjRed,
+                        trackColor = KmjSurfaceAlt,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Downloading... ${state.downloadProgress}%", color = KmjInk, fontSize = 11.sp)
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { vm.checkForUpdates(silent = false) },
+                        enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (state.isCheckingUpdate) "Checking..." else "Check Update", color = KmjInk, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { vm.downloadAndInstallUpdate() },
+                        enabled = !state.isDownloadingUpdate && (state.updateInfo?.apkReady == true),
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Download & Install", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "VOICE & AUDIO PREFERENCES") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Auto-Speak Replies", color = KmjInk, fontSize = 13.sp)
+                    Switch(
+                        checked = state.autoSpeak,
+                        onCheckedChange = { vm.toggleAutoSpeak() },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = KmjRed)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hands-Free Continuous Loop", color = KmjInk, fontSize = 13.sp)
+                    Switch(
+                        checked = state.continuousVoice,
+                        onCheckedChange = { vm.toggleContinuousVoice() },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = KmjRed)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { vm.testVoice() },
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = null, tint = KmjInk, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Run Voice Output Self-Test", color = KmjInk, fontSize = 12.sp)
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "SECURITY & SESSION") {
+                Text("Endpoint: ${state.serverUrl}", color = KmjMuteLight, fontSize = 12.sp)
+                Text("Theme Lock: KMJ Main Platform (THEME_LOCK.md)", color = KmjMute, fontSize = 11.5.sp)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { vm.logout() },
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = KmjRed, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Lock App & Clear Token", color = KmjRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(KmjSurface)
+            .border(1.dp, KmjBorderStrong, RoundedCornerShape(10.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title,
+            color = KmjMuteLight,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp
+        )
+        HorizontalDivider(color = KmjBorder, thickness = 1.dp)
+        content()
+    }
+}
+
+@Composable
+private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(KmjSurfaceCard)
+            .border(1.dp, KmjBorder, RoundedCornerShape(8.dp))
+            .padding(10.dp)
+    ) {
+        Text(label, color = KmjMute, fontSize = 10.sp)
+        Text(value, color = KmjInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StatusBadge(text: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Text(text = text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SmallToggleChip(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) Color(0xFF240B10) else KmjSurfaceCard)
+            .border(1.dp, if (active) KmjRedBorder else KmjBorder, RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (active) KmjInk else KmjMute,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun kmjFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = KmjRedBorder,
+    unfocusedBorderColor = KmjBorderStrong,
+    focusedTextColor = KmjInk,
+    unfocusedTextColor = KmjInk,
+    focusedContainerColor = KmjSurfaceCard,
+    unfocusedContainerColor = KmjSurfaceCard,
+    focusedLabelColor = KmjMuteLight,
+    unfocusedLabelColor = KmjMute
+)
