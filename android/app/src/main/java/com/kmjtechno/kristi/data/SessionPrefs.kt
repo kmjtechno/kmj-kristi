@@ -39,6 +39,10 @@ class SessionPrefs(context: Context) {
         get() = prefs.getBoolean("deep_agent", false)
         set(value) = prefs.edit().putBoolean("deep_agent", value).apply()
 
+    var autoSpeak: Boolean
+        get() = prefs.getBoolean("auto_speak", true)
+        set(value) = prefs.edit().putBoolean("auto_speak", value).apply()
+
     var voiceLang: String
         get() = prefs.getString("voice_lang", "hi-IN") ?: "hi-IN"
         set(value) = prefs.edit().putString("voice_lang", value).apply()

@@ -3,6 +3,8 @@ package com.kmjtechno.kristi.voice
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
@@ -17,34 +19,86 @@ import java.util.Locale
 
 class KristiVoiceEngine(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var mediaPlayer: MediaPlayer? = null
+    private var pendingUtterance: Triple<String, String, () -> Unit>? = null
+
+    private val mediaAudioAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
-                selectIndianVoice("hi-IN")
+                tts?.setAudioAttributes(mediaAudioAttrs)
+                selectBestIndianVoice("hi-IN")
+                val pending = pendingUtterance
+                pendingUtterance = null
+                if (pending != null) {
+                    speakDeviceTts(pending.first, pending.second, pending.third)
+                }
             }
         }
     }
 
-    private fun selectIndianVoice(langTag: String) {
-        val engine = tts ?: return
-        val locale = if (langTag.startsWith("en")) Locale("en", "IN") else Locale("hi", "IN")
-        engine.language = locale
-        engine.setSpeechRate(1.04f)
+    private fun requestMediaFocus() {
         try {
-            val best = engine.voices?.firstOrNull { v ->
-                !v.isNetworkConnectionRequired &&
-                    v.locale.country.equals("IN", ignoreCase = true) &&
-                    v.locale.language.equals(locale.language, ignoreCase = true)
-            } ?: engine.voices?.firstOrNull { v ->
-                v.locale.country.equals("IN", ignoreCase = true)
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(mediaAudioAttrs)
+                .build()
+            audioManager?.requestAudioFocus(req)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun cleanForSpeech(raw: String): String {
+        return raw
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("[*_`#~|]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(550)
+    }
+
+    private fun selectBestIndianVoice(langTag: String) {
+        val engine = tts ?: return
+        engine.setAudioAttributes(mediaAudioAttrs)
+        engine.setSpeechRate(1.02f)
+        engine.setPitch(1.04f)
+
+        val candidates = if (langTag.startsWith("en")) {
+            listOf(Locale("en", "IN"), Locale("hi", "IN"), Locale.US, Locale.getDefault())
+        } else {
+            listOf(Locale("hi", "IN"), Locale("en", "IN"), Locale.getDefault())
+        }
+
+        var chosenLocale = Locale.getDefault()
+        for (loc in candidates) {
+            val avail = try { engine.isLanguageAvailable(loc) } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
+            if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                engine.language = loc
+                chosenLocale = loc
+                break
             }
-            if (best != null) engine.voice = best
+        }
+
+        try {
+            val bestVoice = engine.voices
+                ?.filter { v ->
+                    v.locale.language.equals(chosenLocale.language, ignoreCase = true) &&
+                        (v.locale.country.equals("IN", ignoreCase = true) || chosenLocale.country.isBlank()) &&
+                        !v.name.contains("male", ignoreCase = true)
+                }
+                ?.sortedBy { if (it.isNetworkConnectionRequired) 1 else 0 }
+                ?.firstOrNull()
+            if (bestVoice != null) {
+                engine.voice = bestVoice
+            }
         } catch (_: Exception) {
         }
     }
@@ -120,6 +174,8 @@ class KristiVoiceEngine(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             }
             sr.startListening(intent)
         }
@@ -131,19 +187,21 @@ class KristiVoiceEngine(private val context: Context) {
         langTag: String = "hi-IN",
         onComplete: () -> Unit
     ) {
+        val clean = cleanForSpeech(text)
+        if (clean.isBlank()) {
+            mainHandler.post { onComplete() }
+            return
+        }
         mainHandler.post {
             stopSpeaking()
+            requestMediaFocus()
             if (neuralMp3 != null && neuralMp3.size > 256) {
                 try {
                     val file = File(context.cacheDir, "kristi_neural_tts.mp3")
                     file.writeBytes(neuralMp3)
                     val mp = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
+                        setAudioAttributes(mediaAudioAttrs)
+                        setVolume(1.0f, 1.0f)
                         setDataSource(file.absolutePath)
                         setOnCompletionListener {
                             releasePlayer()
@@ -151,7 +209,7 @@ class KristiVoiceEngine(private val context: Context) {
                         }
                         setOnErrorListener { _, _, _ ->
                             releasePlayer()
-                            speakDeviceTts(text, langTag, onComplete)
+                            speakDeviceTts(clean, langTag, onComplete)
                             true
                         }
                         prepare()
@@ -163,17 +221,21 @@ class KristiVoiceEngine(private val context: Context) {
                     releasePlayer()
                 }
             }
-            speakDeviceTts(text, langTag, onComplete)
+            speakDeviceTts(clean, langTag, onComplete)
         }
     }
 
     private fun speakDeviceTts(text: String, langTag: String, onComplete: () -> Unit) {
         val engine = tts
-        if (!ttsReady || engine == null || text.isBlank()) {
+        if (engine == null) {
             onComplete()
             return
         }
-        selectIndianVoice(langTag)
+        if (!ttsReady) {
+            pendingUtterance = Triple(text, langTag, onComplete)
+            return
+        }
+        selectBestIndianVoice(langTag)
         val uttId = "kristi_${System.currentTimeMillis()}"
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -186,11 +248,19 @@ class KristiVoiceEngine(private val context: Context) {
                 mainHandler.post { onComplete() }
             }
         })
-        engine.speak(text.take(600), TextToSpeech.QUEUE_FLUSH, null, uttId)
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, uttId)
+        if (res == TextToSpeech.ERROR) {
+            onComplete()
+        }
     }
 
     fun stopSpeaking() {
         mainHandler.post {
+            pendingUtterance = null
             releasePlayer()
             try { tts?.stop() } catch (_: Exception) {}
         }

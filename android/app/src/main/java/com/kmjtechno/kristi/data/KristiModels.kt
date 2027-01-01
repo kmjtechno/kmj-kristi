@@ -53,6 +53,28 @@ data class LlmProviderItem(
     val tier: Int
 )
 
+data class MissionJobItem(
+    val id: String,
+    val state: String,
+    val attempt: Int,
+    val result: String
+)
+
+data class EcosystemProjectItem(
+    val name: String,
+    val status: String,
+    val ok: Boolean,
+    val detail: String
+)
+
+data class GrowthSummary(
+    val seoScore: Int = 0,
+    val geoScore: Int = 0,
+    val targetUrl: String = "kmjtechno.com",
+    val mailCount: Int = 0,
+    val kristiEmail: String = "kristi@kmjtechno.com"
+)
+
 data class HostVitals(
     val cpuLoad1m: Double = 0.0,
     val memUsedPct: Int = 0,
@@ -61,7 +83,8 @@ data class HostVitals(
 
 data class EcosystemSummary(
     val healthyCount: Int = 0,
-    val totalCount: Int = 8
+    val totalCount: Int = 8,
+    val projects: List<EcosystemProjectItem> = emptyList()
 )
 
 data class SupremeStatus(
@@ -71,12 +94,14 @@ data class SupremeStatus(
 )
 
 data class KristiState(
-    val version: String = "v6.1.0",
+    val version: String = "v6.2.0",
     val aiReady: Boolean = false,
     val mutedUntil: Long = 0L,
     val host: HostVitals = HostVitals(),
     val ecosystem: EcosystemSummary = EcosystemSummary(),
     val supreme: SupremeStatus = SupremeStatus(),
+    val growth: GrowthSummary = GrowthSummary(),
+    val jobs: List<MissionJobItem> = emptyList(),
     val approvals: List<ApprovalItem> = emptyList(),
     val receipts: List<ReceiptItem> = emptyList(),
     val memories: List<MemoryItem> = emptyList(),

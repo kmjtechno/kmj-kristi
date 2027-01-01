@@ -27,8 +27,11 @@ data class KristiUiState(
     val activeTab: AppTab = AppTab.CHAT,
     val loading: Boolean = false,
     val sending: Boolean = false,
+    val speaking: Boolean = false,
     val deepAgent: Boolean = false,
+    val autoSpeak: Boolean = true,
     val voiceLang: String = "hi-IN",
+    val voicePersona: String = "swara",
     val state: KristiState = KristiState(),
     val messages: List<ChatMessage> = emptyList(),
     val memorySearchResults: List<MemoryItem>? = null,
@@ -52,7 +55,9 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
             unlocked = prefs.accessCode.isNotBlank(),
             serverUrl = prefs.serverUrl,
             deepAgent = prefs.deepAgent,
+            autoSpeak = prefs.autoSpeak,
             voiceLang = prefs.voiceLang,
+            voicePersona = prefs.voicePersona,
             messages = prefs.loadChatHistory()
         )
     )
@@ -80,7 +85,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         val cleanUrl = serverUrl.trim().ifBlank { SessionPrefs.DEFAULT_URL }
         val cleanCode = accessCode.trim()
         if (cleanCode.isBlank()) {
-            toast("Super Admin access code daalein")
+            toast("Super Admin access token daalein")
             return
         }
         prefs.serverUrl = cleanUrl
@@ -90,8 +95,8 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val st = api.getState()
                 _ui.update { it.copy(unlocked = true, loading = false, state = st) }
-                toast("Kristi AI unlocked (${st.version})")
-            } catch (e: UnauthorizedException) {
+                toast("KMJ Kristi AI unlocked (${st.version})")
+            } catch (_: UnauthorizedException) {
                 prefs.clearAccess()
                 _ui.update { it.copy(unlocked = false, loading = false) }
                 toast("Invalid Super Admin token")
@@ -134,6 +139,14 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         toast(if (next) "Deep Agent ReAct: ON" else "Fast Mode: ON")
     }
 
+    fun toggleAutoSpeak() {
+        val next = !_ui.value.autoSpeak
+        prefs.autoSpeak = next
+        if (!next) stopVoiceNow()
+        _ui.update { it.copy(autoSpeak = next) }
+        toast(if (next) "Kristi Voice Auto-Speak: ON" else "Kristi Voice Auto-Speak: OFF")
+    }
+
     fun toggleVoiceLang() {
         val next = if (_ui.value.voiceLang == "hi-IN") "en-IN" else "hi-IN"
         prefs.voiceLang = next
@@ -141,8 +154,25 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         toast("Voice Language: $next")
     }
 
+    fun toggleVoicePersona() {
+        val next = if (_ui.value.voicePersona == "swara") "neerja" else "swara"
+        prefs.voicePersona = next
+        _ui.update { it.copy(voicePersona = next) }
+        toast("Voice Persona: ${next.replaceFirstChar { it.uppercase() }}")
+    }
+
+    fun testVoice() {
+        val sample = if (_ui.value.voiceLang == "hi-IN") {
+            "Namaste! Main Kristi hoon, KMJ TECHNO ki Super Admin AI. Meri aawaz ab bilkul clear aa rahi hai."
+        } else {
+            "Hello! I am Kristi, your KMJ TECHNO Super Admin assistant. Voice output is working loud and clear."
+        }
+        toast("Testing Kristi Voice...")
+        speakText(sample, continueLoop = false)
+    }
+
     fun clearChat() {
-        voice.stopSpeaking()
+        stopVoiceNow()
         prefs.clearChatHistory()
         _ui.update { it.copy(messages = emptyList()) }
     }
@@ -153,7 +183,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update { it.copy(messages = updated) }
     }
 
-    fun sendChat(rawText: String, fromVoice: Boolean = false, autoSpeak: Boolean = false) {
+    fun sendChat(rawText: String, fromVoice: Boolean = false, forceSpeak: Boolean = false) {
         val text = rawText.trim()
         if (text.isBlank()) return
         appendMessage(ChatMessage(text = text, isUser = true))
@@ -180,7 +210,8 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
                 _ui.update { it.copy(sending = false) }
-                if (autoSpeak || (fromVoice && _ui.value.liveVoiceOpen)) {
+                val shouldSpeak = forceSpeak || fromVoice || _ui.value.autoSpeak
+                if (shouldSpeak) {
                     speakText(reply.spokenReply, continueLoop = fromVoice && _ui.value.liveVoiceOpen)
                 }
                 refreshState()
@@ -221,6 +252,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
                 val summary = api.runSupremeCycle()
                 appendMessage(ChatMessage(text = summary, isUser = false))
                 toast(summary)
+                if (_ui.value.autoSpeak) speakText(summary, continueLoop = false)
                 refreshState()
             } catch (e: Exception) {
                 toast("Supreme Cycle error: ${e.message}")
@@ -229,15 +261,69 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun triggerEcosystemScan() {
-        toast("Scanning 8 KMJ ecosystem projects...")
+        toast("Scanning all 8 KMJ ecosystem apps...")
         viewModelScope.launch {
             try {
                 val summary = api.runEcosystemScan()
                 appendMessage(ChatMessage(text = summary, isUser = false))
                 toast(summary)
+                if (_ui.value.autoSpeak) speakText(summary, continueLoop = false)
                 refreshState()
             } catch (e: Exception) {
                 toast("Ecosystem scan error: ${e.message}")
+            }
+        }
+    }
+
+    fun triggerGrowthAudit() {
+        toast("Auditing kmjtechno.com SEO & GEO...")
+        viewModelScope.launch {
+            try {
+                val msg = api.runGrowthAudit()
+                toast(msg)
+                refreshState()
+            } catch (e: Exception) {
+                toast("Audit error: ${e.message}")
+            }
+        }
+    }
+
+    fun triggerDream() {
+        toast("Running Dream Memory Consolidation...")
+        viewModelScope.launch {
+            try {
+                val msg = api.runDreamConsolidation()
+                toast(msg)
+                refreshState()
+            } catch (e: Exception) {
+                toast("Dream error: ${e.message}")
+            }
+        }
+    }
+
+    fun addMission(input: String) {
+        val clean = input.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val msg = api.addMission(clean)
+                toast(msg)
+                refreshState()
+            } catch (e: Exception) {
+                toast("Mission error: ${e.message}")
+            }
+        }
+    }
+
+    fun proposeTierCAction(action: String, target: String, summary: String) {
+        viewModelScope.launch {
+            try {
+                val msg = api.proposeTierC(action, target, summary)
+                toast(msg)
+                selectTab(AppTab.APPROVALS)
+                refreshState()
+            } catch (e: Exception) {
+                toast("Proposal error: ${e.message}")
             }
         }
     }
@@ -345,6 +431,18 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun cancelIntent(id: String) {
+        viewModelScope.launch {
+            try {
+                api.cancelIntent(id)
+                toast("Standing intent removed")
+                refreshState()
+            } catch (e: Exception) {
+                toast("Remove failed: ${e.message}")
+            }
+        }
+    }
+
     // ---- Native Android Live Voice ----
 
     fun openLiveVoice() {
@@ -364,6 +462,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update {
             it.copy(
                 liveVoiceOpen = false,
+                speaking = false,
                 voiceMode = VoiceMode.IDLE,
                 voiceRms = 0f
             )
@@ -375,6 +474,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         voice.stopSpeaking()
         _ui.update {
             it.copy(
+                speaking = false,
                 voiceMode = VoiceMode.IDLE,
                 voiceRms = 0f,
                 voiceCaption = "Stopped — Orb tap karke boliye"
@@ -385,6 +485,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
     fun startVoiceListening() {
         _ui.update {
             it.copy(
+                speaking = false,
                 voiceMode = VoiceMode.LISTENING,
                 voiceCaption = "Sun rahi hoon — boliye...",
                 voiceRms = 0.1f
@@ -400,7 +501,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
             },
             onFinal = { finalText ->
                 _ui.update { it.copy(voiceCaption = finalText, voiceRms = 0f) }
-                sendChat(finalText, fromVoice = true, autoSpeak = true)
+                sendChat(finalText, fromVoice = true, forceSpeak = true)
             },
             onError = { err ->
                 _ui.update {
@@ -423,11 +524,12 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _ui.update {
                 it.copy(
+                    speaking = true,
                     voiceMode = if (it.liveVoiceOpen) VoiceMode.SPEAKING else it.voiceMode,
                     voiceCaption = if (it.liveVoiceOpen) text else it.voiceCaption
                 )
             }
-            val mp3 = api.fetchNeuralTtsBytes(text, prefs.voicePersona, _ui.value.voiceLang)
+            val mp3 = api.fetchNeuralTtsBytes(text, _ui.value.voicePersona, _ui.value.voiceLang)
             voice.speak(
                 text = text,
                 neuralMp3 = mp3,
@@ -439,7 +541,7 @@ class KristiViewModel(application: Application) : AndroidViewModel(application) 
                             if (_ui.value.liveVoiceOpen) startVoiceListening()
                         }
                     } else {
-                        _ui.update { it.copy(voiceMode = VoiceMode.IDLE) }
+                        _ui.update { it.copy(speaking = false, voiceMode = VoiceMode.IDLE) }
                     }
                 }
             )

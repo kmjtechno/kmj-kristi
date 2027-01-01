@@ -24,8 +24,8 @@ class KristiApiClient(
         .build()
 
     private val fastTtsClient = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .writeTimeout(4, TimeUnit.SECONDS)
         .build()
 
@@ -65,6 +65,30 @@ class KristiApiClient(
         val hostObj = j.optJSONObject("host")
         val ecoObj = j.optJSONObject("ecosystem")
         val supObj = j.optJSONObject("supreme")
+        val growthObj = j.optJSONObject("growth")?.optJSONObject("latest")
+
+        val jobs = parseList(j.optJSONArray("jobs")) { o ->
+            MissionJobItem(
+                id = o.optString("id"),
+                state = o.optString("state", "pending"),
+                attempt = o.optInt("attempt", 0),
+                result = o.optString("result", "")
+            )
+        }
+
+        val ecoArr = ecoObj?.optJSONArray("projects")
+            ?: ecoObj?.optJSONArray("items")
+            ?: ecoObj?.optJSONArray("products")
+        val ecoProjects = parseList(ecoArr) { o ->
+            val ok = o.optBoolean("ok", o.optString("status").equals("healthy", ignoreCase = true) || o.optString("status").equals("up", ignoreCase = true))
+            val latency = o.optInt("latencyMs", 0)
+            EcosystemProjectItem(
+                name = o.optString("name", o.optString("id", "KMJ App")),
+                status = o.optString("status", if (ok) "HEALTHY" else "CHECK"),
+                ok = ok,
+                detail = if (latency > 0) "${latency}ms" else o.optString("url", o.optString("summary", ""))
+            )
+        }
 
         val approvals = parseList(j.optJSONArray("approvals")) { o ->
             ApprovalItem(
@@ -126,7 +150,7 @@ class KristiApiClient(
         }
 
         return KristiState(
-            version = j.optString("version", "v6.1.0"),
+            version = j.optString("version", "v6.2.0"),
             aiReady = j.optBoolean("aiReady", false),
             mutedUntil = j.optLong("mutedUntil", 0L),
             host = HostVitals(
@@ -136,13 +160,22 @@ class KristiApiClient(
             ),
             ecosystem = EcosystemSummary(
                 healthyCount = ecoObj?.optInt("healthyCount", 0) ?: 0,
-                totalCount = ecoObj?.optInt("totalCount", 8) ?: 8
+                totalCount = ecoObj?.optInt("totalCount", 8) ?: 8,
+                projects = ecoProjects
             ),
             supreme = SupremeStatus(
                 healthScore = supObj?.optInt("lastHealthScore", supObj.optInt("healthScore", 100)) ?: 100,
                 autoHealedCount = supObj?.optInt("totalAutoHealed", 0) ?: 0,
                 escalationsCount = supObj?.optInt("openEscalations", 0) ?: 0
             ),
+            growth = GrowthSummary(
+                seoScore = growthObj?.optInt("seoScore", 0) ?: 0,
+                geoScore = growthObj?.optInt("geoScore", 0) ?: 0,
+                targetUrl = growthObj?.optString("url", "kmjtechno.com") ?: "kmjtechno.com",
+                mailCount = j.optJSONArray("mailOutbox")?.length() ?: 0,
+                kristiEmail = j.optString("kristiEmail", "kristi@kmjtechno.com")
+            ),
+            jobs = jobs,
             approvals = approvals,
             receipts = receipts,
             memories = memories,
@@ -208,6 +241,35 @@ class KristiApiClient(
         return "KMJ Ecosystem Scan: $h/$t projects healthy"
     }
 
+    suspend fun runGrowthAudit(url: String = "https://kmjtechno.com"): String {
+        val j = executeJson("/api/growth/audit", JSONObject().apply { put("url", url) })
+        val a = j.optJSONObject("audit") ?: j
+        return "SEO/GEO Audit: SEO ${a.optInt("seoScore", 0)}/100 · GEO ${a.optInt("geoScore", 0)}/100"
+    }
+
+    suspend fun runDreamConsolidation(): String {
+        executeJson("/api/dream", JSONObject())
+        return "Dream Memory Consolidation complete"
+    }
+
+    suspend fun addMission(input: String): String {
+        executeJson("/api/mission/add", JSONObject().apply { put("input", input) })
+        return "Mission queued: $input"
+    }
+
+    suspend fun proposeTierC(action: String, target: String, summary: String): String {
+        executeJson(
+            "/api/propose",
+            JSONObject().apply {
+                put("tier", "C")
+                put("action", action)
+                put("target", target)
+                put("diffSummary", summary)
+            }
+        )
+        return "Approval ready in Approvals tab"
+    }
+
     suspend fun approve(item: ApprovalItem): String {
         val j = executeJson(
             "/api/approve",
@@ -261,6 +323,11 @@ class KristiApiClient(
                 put("action", action)
             }
         )
+        return j.optBoolean("ok", false)
+    }
+
+    suspend fun cancelIntent(id: String): Boolean {
+        val j = executeJson("/api/intent/cancel", JSONObject().apply { put("id", id) })
         return j.optBoolean("ok", false)
     }
 
