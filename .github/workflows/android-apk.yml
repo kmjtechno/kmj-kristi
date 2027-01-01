@@ -27,12 +27,36 @@ jobs:
           path: ~/.android/debug.keystore
           key: kristi-android-debug-keystore-v1
 
+      - name: Generate official locked KMJ TECHNO launcher icon PNG
+        run: |
+          python3 - << 'PY'
+          import base64, io, os, re
+          from pathlib import Path
+          src = Path("android/app/src/main/java/com/kmjtechno/kristi/ui/KmjBrandAssets.kt").read_text(encoding="utf-8")
+          m = re.search(r'OFFICIAL_KMJ_ICON_B64\s*=\s*"([^"]+)"', src)
+          if not m:
+              raise SystemExit("OFFICIAL_KMJ_ICON_B64 not found")
+          raw = base64.b64decode(m.group(1))
+          out_dir = Path("android/app/src/main/res/drawable-nodpi")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          try:
+              from PIL import Image
+              icon = Image.open(io.BytesIO(raw)).convert("RGBA")
+              canvas = Image.new("RGBA", (432, 432), (5, 9, 13, 255))
+              resized = icon.resize((276, 276), Image.Resampling.LANCZOS)
+              canvas.alpha_composite(resized, ((432 - 276) // 2, (432 - 276) // 2))
+              canvas.save(out_dir / "kmj_official_icon.png", format="PNG")
+          except Exception as e:
+              (out_dir / "kmj_official_icon.png").write_bytes(raw)
+              print("Saved raw PNG fallback:", e)
+          PY
+
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v7.0.1)
+      - name: Build Native Android APK (v7.0.2)
         working-directory: android
         run: gradle assembleDebug --no-daemon --stacktrace
 
@@ -44,18 +68,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 701,
-            "versionName": "7.0.1",
+            "versionCode": 702,
+            "versionName": "7.0.2",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v7.0.1: Critical Voice Playback Race Fix (MediaPlayer no longer killed immediately after start()) + Real Neural Hindi/Hinglish Voice via edge-neural-py (hi-IN-SwaraNeural / en-IN-NeerjaNeural)."
+            "releaseNotes": "v7.0.2: Exact official locked KMJ TECHNO launcher icon PNG (from favicon.svg) + MediaPlayer voice playback race fix + real edge-neural-py Hindi/Hinglish voice."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v7.0.1
+          name: Kristi-AI-Native-Android-v7.0.2
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
