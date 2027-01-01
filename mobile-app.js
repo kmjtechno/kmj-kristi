@@ -347,6 +347,11 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <button class="btn-ok" id="kristiVoiceBtn">Kristi Live Voice</button>
         <button class="btn-no" id="briefMeBtn">Brief Me</button>
       </div>
+      <div class="chips" style="padding-bottom:0">
+        <button class="btn-chip" id="hudSupremeBtn">⚡ Supreme Cycle</button>
+        <button class="btn-chip" id="hudEcoBtn">🛰️ Ecosystem Scan</button>
+        <button class="btn-chip" id="multiStepBtn" title="Enable multi-step ReAct autonomous reasoning">🧠 Deep Agent: OFF</button>
+      </div>
     </div>
     <div class="chips">
       <button class="btn-chip" data-q="briefing">Briefing</button>
@@ -465,8 +470,9 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
-      <h2>1-Tap Ecosystem Controls</h2>
+      <h2>1-Tap Ecosystem Controls <span id="supremeBadge" class="badge">Supreme Ready</span></h2>
       <div class="grid2">
+        <button class="btn-ok" id="actSupreme" style="grid-column:span 2">⚡ Run Supreme Cycle (Observe + Heal)</button>
         <button class="btn-no" id="actFleet">Queue Fleet Check</button>
         <button class="btn-no" id="actStatus">Queue Status Check</button>
         <button class="btn-warn" id="actRestart">Propose Service Restart</button>
@@ -475,8 +481,13 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card">
-      <h2>KMJ Ecosystem Matrix <button class="btn-chip" id="ecoScanBtn" style="padding:3px 9px;font-size:11px">Scan All</button></h2>
+      <h2>KMJ Ecosystem Matrix <span style="display:flex;gap:6px;align-items:center"><span id="ecoHealthBadge" class="badge">- / 8</span><button class="btn-chip" id="ecoScanBtn" style="padding:3px 9px;font-size:11px">Scan All</button></span></h2>
       <div id="ecoMatrix"><span style="color:var(--mute)">Loading KMJ ecosystem...</span></div>
+    </div>
+
+    <div class="card" id="llmPoolCard">
+      <h2>13-Tier Free Cloud LLM Pool <span id="llmPoolBadge" class="badge">Zero-Cost</span></h2>
+      <div id="llmPoolList"><span style="color:var(--mute)">Syncing ModelFabric &amp; free LLM providers...</span></div>
     </div>
 
     <div class="card">
@@ -537,6 +548,8 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <form id="routineForm" class="stack">
         <div style="display:flex;gap:6px">
           <select id="rtnAction" style="flex:1;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit">
+            <option value="ecosystem.scan">ecosystem.scan (8 products)</option>
+            <option value="supreme.cycle">supreme.cycle (Observe + Heal)</option>
             <option value="site.health">site.health</option>
             <option value="growth.audit">growth.audit (SEO &amp; GEO)</option>
             <option value="host.vitals">host.vitals</option>
@@ -751,12 +764,15 @@ function speakText(text) {
 }
 
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-const hdrs = () => ({ 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ACCESS });
+let AUTH_OK = Boolean(ACCESS);
+let MULTI_STEP = localStorage.getItem('kristi_multistep') === '1';
+const hdrs = () => (ACCESS ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ACCESS } : { 'Content-Type': 'application/json' });
 
 async function api(path, body) {
-  const res = await fetch(path, body ? { method: 'POST', headers: hdrs(), body: JSON.stringify(body) } : { headers: hdrs() });
+  const res = await fetch(path, body ? { method: 'POST', credentials: 'same-origin', headers: hdrs(), body: JSON.stringify(body) } : { credentials: 'same-origin', headers: hdrs() });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { document.body.classList.add('locked'); document.getElementById('authCard').classList.remove('hidden'); throw Error('AUTH'); }
+  if (res.status === 401) { AUTH_OK = false; document.body.classList.add('locked'); document.getElementById('authCard').classList.remove('hidden'); throw Error('AUTH'); }
+  AUTH_OK = true;
   document.body.classList.remove('locked');
   document.getElementById('authCard').classList.add('hidden');
   if (!res.ok) throw Error(data.error || ('HTTP ' + res.status));
@@ -824,7 +840,9 @@ async function refresh() {
     document.getElementById('kDone').textContent = s.jobs.filter(j => j.state === 'done').length;
     document.getElementById('kPend').textContent = s.approvals.length;
     document.getElementById('kDev').textContent = s.remote ? (s.remote.online + '/' + s.remote.devices) : 'Online';
-    document.getElementById('kAi').textContent = s.modelFabric?.ok ? ('MF (' + (s.modelFabric.readyModels || 0) + (((s.modelFabric.authAlerts || 0) + (s.modelFabric.expiringTokens || 0)) > 0 ? '!' : '') + ')') : (s.aiReady ? 'Cloud' : 'Local');
+    const poolReady = Array.isArray(s.llmPool13?.tiers) ? s.llmPool13.tiers.filter(t => t.ready || t.connected || t.status === 'ready' || t.status === 'connected' || t.status === 'active').length : 0;
+    const poolTotal = Array.isArray(s.llmPool13?.tiers) ? s.llmPool13.tiers.length : 0;
+    document.getElementById('kAi').textContent = poolTotal > 0 ? (poolReady + '/' + poolTotal + ' LLM') : (s.modelFabric?.ok ? ('MF (' + (s.modelFabric.readyModels || 0) + (((s.modelFabric.authAlerts || 0) + (s.modelFabric.expiringTokens || 0)) > 0 ? '!' : '') + ')') : (s.aiReady ? 'Cloud' : 'Local'));
     if (s.host) {
       document.getElementById('vHost').textContent = s.host.hostname || 'KMJ-elite';
       document.getElementById('vLoad').textContent = String(s.host.load1m);
@@ -882,7 +900,7 @@ async function refresh() {
         const right = document.createElement('div'); right.style.display = 'flex'; right.style.gap = '6px'; right.style.alignItems = 'center';
         const st = document.createElement('span'); st.className = 'st-' + j.state; st.textContent = j.state;
         right.append(st);
-        if (j.state === 'blocked' || j.state === 'failed') {
+        if (j.state === 'blocked' || j.state === 'failed' || j.state === 'held') {
           const rb = document.createElement('button'); rb.className = 'btn-chip'; rb.textContent = 'Resume';
           rb.onclick = async () => { await api('/api/mission/resume', { id: j.id }); refresh(); };
           right.append(rb);
@@ -987,8 +1005,53 @@ async function refresh() {
       ol.innerHTML = mails.slice(0, 8).map(m => '<div class="row"><div><strong>' + esc(m.to) + '</strong><small class="sub">' + esc(m.subject) + (m.error ? (' — ' + esc(m.error)) : '') + '</small></div><span class="badge st-' + esc(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'failed' : 'queued') + '">' + esc(m.status) + '</span></div>').join('') || '<span style="color:var(--mute)">Outbox empty.</span>';
     }
     const em = document.getElementById('ecoMatrix');
+    const ehb = document.getElementById('ecoHealthBadge');
+    if (ehb && s.ecosystem) {
+      const hc = s.ecosystem.healthyCount ?? 0;
+      const tc = s.ecosystem.totalCount ?? 8;
+      ehb.textContent = hc + '/' + tc + ' Healthy';
+      ehb.style.color = hc >= tc ? 'var(--teal)' : 'var(--amber)';
+    }
     if (em && s.ecosystem?.items) {
-      em.innerHTML = s.ecosystem.items.map(i => '<div class="row"><div><strong>' + esc(i.name) + '</strong><small class="sub">' + esc(i.role) + ' · ' + esc(i.detail) + '</small></div><span class="badge st-' + esc(i.status === 'online' ? 'done' : i.status === 'degraded' ? 'failed' : 'queued') + '">' + esc(i.status) + '</span></div>').join('');
+      em.innerHTML = s.ecosystem.items.map(i => '<div class="row"><div><strong>' + esc(i.name) + '</strong><small class="sub">' + esc(i.role) + ' · ' + esc(i.detail) + '</small></div><span class="badge st-' + esc(i.status === 'online' ? 'done' : i.status === 'degraded' ? 'failed' : 'queued') + '" style="' + (i.status === 'tracked' ? 'color:#7dd3fc' : '') + '">' + esc(i.status) + '</span></div>').join('');
+    }
+    const sbBadge = document.getElementById('supremeBadge');
+    if (sbBadge && s.supreme) {
+      const lc = s.supreme.lastCycle;
+      sbBadge.textContent = lc && typeof lc.healthScore === 'number'
+        ? ('Health ' + lc.healthScore + '/100 · ' + (s.supreme.cyclesRun || 0) + ' cycles')
+        : (s.supreme.running ? 'Running' : 'Supreme Ready');
+    }
+    const lpb = document.getElementById('llmPoolBadge');
+    const lpl = document.getElementById('llmPoolList');
+    if (lpl) {
+      const tiers = Array.isArray(s.llmPool13?.tiers) ? s.llmPool13.tiers : (Array.isArray(s.llmPool?.providers) ? s.llmPool.providers : []);
+      if (lpb) {
+        const mfTxt = s.modelFabric?.ok ? (' · MF ' + (s.modelFabric.readyModels || 0)) : '';
+        lpb.textContent = tiers.length ? (poolReady + '/' + tiers.length + ' Ready' + mfTxt) : 'Zero-Cost';
+      }
+      if (tiers.length) {
+        lpl.innerHTML = tiers.slice(0, 13).map(t => {
+          const ok = Boolean(t.ready || t.connected || t.status === 'ready' || t.status === 'connected' || t.status === 'active');
+          const label = t.name || t.provider || t.id || 'Provider';
+          const meta = [t.tier ? ('T' + t.tier) : '', t.quota || t.note || t.detail || ''].filter(Boolean).join(' · ');
+          return '<div class="row"><div><strong>' + esc(label) + '</strong><small class="sub">' + esc(meta) + '</small></div><span class="badge st-' + (ok ? 'done' : 'queued') + '">' + esc(ok ? 'ready' : (t.status || 'standby')) + '</span></div>';
+        }).join('');
+      } else {
+        lpl.innerHTML = '<span style="color:var(--mute)">ModelFabric v3 active · Zero-cost fallback armed.</span>';
+      }
+    }
+    const drs = document.getElementById('devRepoSel');
+    if (drs && Array.isArray(s.devEngine?.fleet) && s.devEngine.fleet.length) {
+      const prev = drs.value;
+      drs.innerHTML = s.devEngine.fleet.map(r => '<option value="' + esc(r.id) + '">' + esc(r.id) + ' (' + esc(r.host) + ' · ' + esc(r.stack) + ')</option>').join('');
+      if (prev && s.devEngine.fleet.some(r => r.id === prev)) drs.value = prev;
+    }
+    const fbp = document.getElementById('facBlueprint');
+    if (fbp && Array.isArray(s.devEngine?.blueprints) && s.devEngine.blueprints.length) {
+      const prev = fbp.value;
+      fbp.innerHTML = s.devEngine.blueprints.map(b => '<option value="' + esc(b.id) + '">' + esc(b.label || b.id) + '</option>').join('');
+      if (prev && s.devEngine.blueprints.some(b => b.id === prev)) fbp.value = prev;
     }
     const osEl = document.getElementById('otelSpans');
     const odEl = document.getElementById('otelDemotions');
@@ -1041,9 +1104,15 @@ async function refresh() {
         for (const r of s.routines) {
           const row = document.createElement('div'); row.className = 'row';
           row.innerHTML = '<div><strong>' + esc(r.name) + '</strong><small class="sub">' + esc(r.action) + ' · every ' + r.interval_min + 'm · runs: ' + r.run_count + '</small></div>';
+          const right = document.createElement('div'); right.style.display = 'flex'; right.style.gap = '6px'; right.style.alignItems = 'center';
+          const tog = document.createElement('button');
+          tog.className = 'btn-chip' + (r.enabled ? ' on' : '');
+          tog.style.padding = '4px 8px'; tog.style.fontSize = '11px';
+          tog.textContent = r.enabled ? 'ON' : 'OFF';
+          tog.onclick = async () => { try { await api('/api/routines/toggle', { id: r.id, enabled: !r.enabled }); showToast('Routine ' + (r.enabled ? 'paused' : 'enabled')); refresh(); } catch(e){ showToast(e.message, true); } };
           const del = document.createElement('button'); del.className = 'btn-del'; del.textContent = 'Delete';
           del.onclick = async () => { try { await api('/api/routines/remove', { id: r.id }); showToast('Routine deleted'); refresh(); } catch(e){ showToast(e.message, true); } };
-          row.append(del); rl.append(row);
+          right.append(tog, del); row.append(right); rl.append(row);
         }
       }
     }
@@ -1182,7 +1251,7 @@ async function sendChat(q, fromVoice = false) {
   log.appendChild(typing);
   window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   try {
-    const r = await api('/api/chat', { text: q, history: recentHistory, fromVoice: Boolean(fromVoice || VOICE_OUT) });
+    const r = await api('/api/chat', { text: q, history: recentHistory, fromVoice: Boolean(fromVoice || VOICE_OUT), multiStep: MULTI_STEP });
     typing.remove();
     const out = r.reply || r.text || r.message || r.error || 'No response received.';
     addMsg(out, r.error ? 'err' : '');
@@ -1229,7 +1298,44 @@ document.getElementById('lockBtn').onclick = async () => {
 };
 document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
 
-// Control Center actions
+// Control Center & Full Power HUD actions
+async function triggerSupremeCycle() {
+  showToast('Running Supreme Cycle (observe + self-heal)...');
+  try {
+    const r = await api('/api/supreme/cycle', {});
+    const c = r.cycle || {};
+    const msg = 'Supreme Cycle: Health ' + (c.healthScore ?? 0) + '/100 · ' + (c.autoHealed?.length ?? 0) + ' auto-healed · ' + (c.escalations?.length ?? 0) + ' escalations';
+    addMsg(msg, '');
+    showToast(msg);
+    refresh();
+  } catch (e) { showToast(e.message, true); }
+}
+const msBtn = document.getElementById('multiStepBtn');
+function syncMultiStepBtn() {
+  if (!msBtn) return;
+  msBtn.textContent = MULTI_STEP ? '🧠 Deep Agent: ON' : '🧠 Deep Agent: OFF';
+  msBtn.classList.toggle('on', MULTI_STEP);
+}
+syncMultiStepBtn();
+if (msBtn) msBtn.onclick = () => {
+  MULTI_STEP = !MULTI_STEP;
+  localStorage.setItem('kristi_multistep', MULTI_STEP ? '1' : '0');
+  syncMultiStepBtn();
+  showToast(MULTI_STEP ? 'Multi-step ReAct Deep Agent enabled' : 'Standard fast mode enabled');
+};
+document.getElementById('hudSupremeBtn')?.addEventListener('click', triggerSupremeCycle);
+document.getElementById('actSupreme')?.addEventListener('click', triggerSupremeCycle);
+document.getElementById('hudEcoBtn')?.addEventListener('click', async () => {
+  showToast('Scanning all 8 KMJ ecosystem projects...');
+  try {
+    const r = await api('/api/ecosystem/scan', {});
+    const eco = r.ecosystem || {};
+    const msg = 'Ecosystem Scan: ' + (eco.healthyCount ?? 0) + '/' + (eco.totalCount ?? 8) + ' healthy';
+    addMsg(msg, '');
+    showToast(msg);
+    refresh();
+  } catch (e) { showToast(e.message, true); }
+});
 document.getElementById('actFleet').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'fleet.read_queue' }); showToast('Fleet check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('actStatus').onclick = async () => { try { const r = await api('/api/mission/add', { input: 'status' }); showToast('Status check queued'); refresh(); } catch(e){ showToast(e.message, true); } };
 document.getElementById('actRestart').onclick = async () => { try { await api('/api/propose', { tier: 'C', action: 'service.restart', target: 'kristi-service', diffSummary: 'Owner mobile requested Kristi service restart' }); switchTab('approvals'); showToast('Approval ready'); refresh(); } catch(e){ showToast(e.message, true); } };
@@ -1589,7 +1695,6 @@ function syncVoiceStudioUi() {
 syncVoiceStudioUi();
 
 async function loadVoiceConfig() {
-  if (!ACCESS) return;
   try {
     const cfg = await api('/api/voice/config');
     if (cfg) { VOICE_CAP = cfg; syncVoiceStudioUi(); }
@@ -1653,6 +1758,7 @@ async function fetchNeuralTtsBlob(chunkText, gen) {
   TTS_ABORTS.push(ctrl);
   const res = await fetch('/api/voice/tts', {
     method: 'POST',
+    credentials: 'same-origin',
     headers: hdrs(),
     body: JSON.stringify({ text: chunkText, persona: VOICE_PERSONA, lang: VOICE_LANG, rate: VOICE_SPEED }),
     signal: ctrl.signal,
@@ -1696,7 +1802,7 @@ async function speakClean(text, onDone) {
   const raw = String(text || '').trim();
   if (!raw) { if (onDone) onDone(); return; }
   const gen = TTS_GEN;
-  if (VOICE_ENGINE === 'neural' && ACCESS) {
+  if (VOICE_ENGINE === 'neural' && (AUTH_OK || ACCESS)) {
     const chunks = splitNeuralTtsChunks(raw);
     try {
       let nextPromise = fetchNeuralTtsBlob(chunks[0], gen);
@@ -1849,7 +1955,7 @@ function pickBestWebTranscript(result) {
 
 let NEURAL_STT_COOL_UNTIL = 0;
 function canUseNeuralStt() {
-  return Boolean(VOICE_CAP.neuralStt && ACCESS && Date.now() >= NEURAL_STT_COOL_UNTIL);
+  return Boolean(VOICE_CAP.neuralStt && (AUTH_OK || ACCESS) && Date.now() >= NEURAL_STT_COOL_UNTIL);
 }
 function coolDownNeuralStt() {
   NEURAL_STT_COOL_UNTIL = Date.now() + 180000;
@@ -1894,9 +2000,11 @@ else {
       const ok = await startVadRecorder(async blob => {
         micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
         try {
+          const sttHdrs = ACCESS ? { 'Authorization': 'Bearer ' + ACCESS, 'Content-Type': blob.type || 'audio/webm' } : { 'Content-Type': blob.type || 'audio/webm' };
           const res = await fetch('/api/voice/stt?lang=' + encodeURIComponent(VOICE_LANG), {
             method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + ACCESS, 'Content-Type': blob.type || 'audio/webm' },
+            credentials: 'same-origin',
+            headers: sttHdrs,
             body: blob,
           });
           const data = await res.json().catch(() => ({}));
@@ -2130,9 +2238,11 @@ async function startKvListen() {
         if (!kvActive) return;
         setKvState('thinking', 'TRANSCRIBING (NEURAL WHISPER)...');
         try {
+          const sttHdrs = ACCESS ? { 'Authorization': 'Bearer ' + ACCESS, 'Content-Type': blob.type || 'audio/webm' } : { 'Content-Type': blob.type || 'audio/webm' };
           const res = await fetch('/api/voice/stt?lang=' + encodeURIComponent(VOICE_LANG), {
             method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + ACCESS, 'Content-Type': blob.type || 'audio/webm' },
+            credentials: 'same-origin',
+            headers: sttHdrs,
             body: blob,
           });
           const data = await res.json().catch(() => ({}));
