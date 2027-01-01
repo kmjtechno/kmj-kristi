@@ -139,49 +139,75 @@ const APP_HTML = `<!doctype html>
   --teal:#14b8a6;
   --amber:#f59e0b;
 }
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{
-  margin:0;min-height:100vh;color:var(--ink);
-  font:15px/1.45 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html,body{
+  margin:0;height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none;
+  color:var(--ink);-webkit-user-select:none;user-select:none;
+  font:15px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,sans-serif;
   background:
-    radial-gradient(ellipse at 94% 0%,rgba(85,104,160,.16),transparent 48%),
-    radial-gradient(ellipse at 2% 6%,rgba(204,46,59,.11),transparent 39%),
+    radial-gradient(ellipse at 94% 0%,rgba(85,104,160,.18),transparent 48%),
+    radial-gradient(ellipse at 2% 6%,rgba(204,46,59,.13),transparent 39%),
     var(--bg);
-  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
+body{display:flex;flex-direction:column}
 header{
-  position:sticky;top:0;z-index:20;
-  background:rgba(18,21,31,.92);backdrop-filter:blur(14px);
+  flex-shrink:0;z-index:20;position:relative;
+  background:rgba(14,17,26,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
   border-bottom:1px solid var(--line);
-  padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 header::after{
-  content:'';position:absolute;inset:auto 0 0 0;height:2px;
-  background:linear-gradient(90deg,#d72438 0%,#566eae 48%,transparent 92%);
+  content:'';position:absolute;inset:auto 0 0 0;height:1.5px;
+  background:linear-gradient(90deg,#e13242 0%,#566eae 50%,transparent 92%);
   opacity:.85;pointer-events:none;
 }
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
-.brand img{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:#12151f;flex-shrink:0}
-.brand-txt{display:flex;flex-direction:column;line-height:1.1}
-.brand-txt strong{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
-.brand-txt span{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#f16c7a;font-weight:700}
+.brand img{width:34px;height:34px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#12151f;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.brand-txt{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.brand-txt strong{font-size:16px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.brand-txt span{font-size:10.5px;letter-spacing:.06em;color:var(--teal);font-weight:700;display:flex;align-items:center;gap:5px}
 .hdr-btns{display:flex;gap:6px;align-items:center}
-main{max-width:640px;margin:0 auto;padding:14px 14px 148px;display:flex;flex-direction:column;gap:12px}
+.icon-btn{
+  width:36px;height:36px;padding:0;border-radius:12px;
+  background:var(--card2);border:1px solid var(--line);color:var(--ink);
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.icon-btn.on{background:var(--red-soft);color:#fca5a5;border-color:rgba(225,50,66,.55)}
+.icon-btn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;
+  width:100%;max-width:560px;margin:0 auto;padding:12px 12px 144px;
+  display:flex;flex-direction:column;gap:12px;
+}
 .card{
-  background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;
-  box-shadow:inset 0 1px 0 var(--hi),0 18px 45px rgba(0,0,0,.22);
+  background:linear-gradient(180deg,rgba(28,33,48,.96),rgba(21,26,39,.96));
+  border:1px solid var(--line);border-radius:20px;padding:14px;
+  box-shadow:inset 0 1px 0 var(--hi),0 10px 28px rgba(0,0,0,.22);
 }
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .kpi{
-  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center;
+  background:var(--card);border:1px solid var(--line);border-radius:16px;padding:11px 6px;text-align:center;
   box-shadow:inset 0 1px 0 var(--hi);
 }
-.kpi strong{display:block;font-size:18px;color:var(--ink);line-height:1.2}
-.kpi span{font-size:11px;color:var(--mute)}
+.kpi strong{display:block;font-size:16px;font-weight:800;color:var(--ink);line-height:1.2}
+.kpi span{font-size:10.5px;color:var(--mute)}
 .vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.vital{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center}
-.vital strong{display:block;font-size:13px;color:var(--teal)}
+.vital{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:9px 6px;text-align:center}
+.vital strong{display:block;font-size:13.5px;font-weight:800;color:var(--teal)}
 .vital span{font-size:10px;color:var(--mute)}
+.seg-bar{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:4px;
+  background:rgba(14,17,26,.85);border:1px solid var(--line);border-radius:14px;padding:4px;
+  position:sticky;top:0;z-index:8;backdrop-filter:blur(12px);
+}
+.seg-bar button{
+  background:transparent;color:var(--mute);border-radius:10px;padding:8px 4px;font-size:11.5px;font-weight:700;
+}
+.seg-bar button.active{
+  background:linear-gradient(145deg,var(--red),var(--red-dark));color:#fff;
+  box-shadow:0 4px 12px rgba(225,50,66,.28);
+}
 h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
 .approval{border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);border-radius:12px;padding:12px;margin-bottom:10px}
 .approval:last-child{margin-bottom:0}
@@ -206,25 +232,67 @@ button:active{transform:scale(.98);filter:brightness(.94)}
 .btn-mic.rec{background:var(--red);color:#fff;border-color:var(--red)}
 .chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-.chat-box{display:flex;flex-direction:column;gap:8px;min-height:220px}
-.msg{padding:10px 13px;border-radius:14px;background:var(--card2);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;max-width:92%;align-self:flex-start;font-size:14px}
-.msg.me{background:linear-gradient(145deg,rgba(225,50,66,.22),rgba(86,110,174,.20));border-color:rgba(225,50,66,.45);align-self:flex-end}
+.chat-box{display:flex;flex-direction:column;gap:10px;min-height:180px;padding:4px 2px;background:transparent;border:0;box-shadow:none}
+.msg{
+  padding:11px 14px;border-radius:20px 20px 20px 6px;
+  background:var(--card);border:1px solid var(--line);
+  white-space:pre-wrap;word-break:break-word;max-width:88%;align-self:flex-start;
+  font-size:14.5px;line-height:1.48;-webkit-user-select:text;user-select:text;
+  box-shadow:0 4px 14px rgba(0,0,0,.18);
+}
+.msg.me{
+  border-radius:20px 20px 6px 20px;
+  background:linear-gradient(145deg,var(--red),var(--red-dark));
+  border-color:rgba(255,157,163,.28);color:#fff;align-self:flex-end;
+  box-shadow:0 6px 18px rgba(225,50,66,.26);
+}
 .msg.err{background:rgba(225,50,66,.16);border-color:rgba(225,50,66,.5);color:#fca5a5}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
 .row:last-child{border-bottom:0}
 .badge{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--mute)}
 .st-done,.st-approved,.st-auto_approved{color:var(--teal)}.st-blocked,.st-failed,.st-rejected{color:#f87171}.st-queued,.st-running{color:var(--amber)}
-.composer{position:fixed;bottom:60px;left:0;right:0;z-index:15;background:rgba(18,21,31,.96);border-top:1px solid var(--line);padding:8px 12px}
-.composer form{max-width:640px;margin:0 auto;display:flex;gap:7px}
-input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0}
+.composer{
+  position:fixed;bottom:calc(66px + env(safe-area-inset-bottom));left:0;right:0;z-index:15;
+  padding:8px 12px;pointer-events:none;
+}
+.composer form{
+  max-width:540px;margin:0 auto;display:flex;align-items:center;gap:7px;pointer-events:auto;
+  background:rgba(24,29,43,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid rgba(153,174,203,.28);border-radius:999px;padding:5px 6px 5px 8px;
+  box-shadow:0 12px 32px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);
+}
+input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;color:var(--ink);padding:10px 12px;font:inherit;min-width:0;-webkit-user-select:text;user-select:text}
 input:focus,textarea:focus{outline:2px solid rgba(225,50,66,.6);outline-offset:1px}
-.composer input{flex:1}
-nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;height:62px;background:rgba(14,17,26,.96);backdrop-filter:blur(16px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
-nav.tabs button{background:none;color:var(--mute);border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;padding:4px;position:relative;transition:color .2s,transform .18s}
-nav.tabs button.active{color:#ff5b6b;transform:translateY(-1px)}
-nav.tabs button.active::after{content:'';position:absolute;top:0;left:22%;right:22%;height:2px;border-radius:0 0 4px 4px;background:linear-gradient(90deg,var(--red),var(--indigo))}
-nav.tabs button span.ic{font-size:18px;line-height:1}
-.pill-cnt{background:var(--red);color:#fff;border-radius:999px;padding:0 5px;font-size:10px;margin-left:2px}
+.composer input{flex:1;background:transparent;border:0;padding:8px 6px;outline:none;font-size:14.5px}
+.composer input:focus{outline:none}
+.composer .btn-mic{width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--card2)}
+.composer .btn-send{
+  width:38px;height:38px;padding:0;border-radius:50%;flex:0 0 38px;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,var(--red),var(--red-dark));color:#fff;
+  box-shadow:0 4px 14px rgba(225,50,66,.38);
+}
+.composer svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs{
+  position:fixed;bottom:0;left:0;right:0;z-index:20;
+  height:calc(64px + env(safe-area-inset-bottom));
+  background:rgba(13,16,25,.95);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  border-top:1px solid var(--line);
+  display:grid;grid-template-columns:repeat(5,1fr);padding:4px 4px env(safe-area-inset-bottom);
+}
+nav.tabs button{
+  background:none;color:var(--mute);border-radius:14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:10.5px;font-weight:700;padding:4px 2px;position:relative;transition:color .2s;
+}
+nav.tabs button .ic-wrap{
+  width:46px;height:28px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;
+  transition:background .2s,transform .2s;position:relative;
+}
+nav.tabs button svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs button.active{color:#ff6b78}
+nav.tabs button.active .ic-wrap{background:rgba(225,50,66,.18);transform:scale(1.04)}
+.pill-cnt{position:absolute;top:-2px;right:4px;background:var(--red);color:#fff;border-radius:999px;padding:1px 5px;font-size:9.5px;font-weight:800;line-height:1.2}
 .hidden{display:none !important}
 body.locked header,body.locked nav.tabs,body.locked .composer,body.locked section.stack,body.locked .kv-modal{display:none !important}
 .stack{display:flex;flex-direction:column;gap:10px}
@@ -273,14 +341,14 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     <img src="/icon-192.png" alt="KMJ TECHNO">
     <div class="brand-txt">
       <strong>Kristi AI</strong>
-      <span>KMJ TECHNO</span>
+      <span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--teal)"></i>ONLINE · KMJ TECHNO</span>
     </div>
   </div>
   <div class="hdr-btns">
     <button class="btn-install" id="installBtn">Install</button>
-    <button class="btn-chip" id="ttsBtn" title="Speak replies">Voice</button>
-    <button class="btn-chip" id="syncBtn">Sync</button>
-    <button class="btn-chip" id="muteBtn">Mute</button>
+    <button class="icon-btn" id="ttsBtn" title="Speak replies" aria-label="Voice replies"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+    <button class="icon-btn" id="syncBtn" title="Sync state" aria-label="Sync"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button>
+    <button class="icon-btn" id="muteBtn" title="Mute alerts" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
   </div>
 </header>
 <div id="toast" class="toast hidden"></div>
@@ -366,7 +434,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <button class="btn-chip" data-q="outbox">Outbox</button>
       <button class="btn-chip" id="clearChatBtn">Clear</button>
     </div>
-    <div class="card chat-box" id="chatLog"></div>
+    <div class="chat-box" id="chatLog"></div>
   </section>
 
   <!-- TAB 2: AUTONOMOUS GROWTH (SEO + GEO + MARKETING + KRISTI EMAIL) -->
@@ -424,7 +492,14 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <div class="kpi"><strong id="kAi">Cloud</strong><span>AI Route</span></div>
     </div>
 
-    <div class="card">
+    <div class="seg-bar" id="ctrlSegBar">
+      <button type="button" class="active" data-csub-btn="live">Live</button>
+      <button type="button" data-csub-btn="dev">Dev &amp; Jobs</button>
+      <button type="button" data-csub-btn="ai">AI &amp; Voice</button>
+      <button type="button" data-csub-btn="routines">Routines</button>
+    </div>
+
+    <div class="card" data-csub="live">
       <h2>Live Host Vitals <span style="display:flex;gap:6px;align-items:center"><span id="vHost" class="badge">KMJ-elite</span><span id="vVer" class="badge">${APP_VERSION}</span><button class="btn-chip" id="checkUpdBtn" style="padding:3px 8px;font-size:11px">Update</button><button class="btn-chip" id="lockBtn" style="padding:3px 8px;font-size:11px">Lock</button></span></h2>
       <div class="vitals">
         <div class="vital"><strong id="vLoad">-</strong><span>CPU Load</span></div>
@@ -436,7 +511,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <div id="sparkBox" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"></div>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="ai">
       <h2>Kristi Voice Studio &amp; Controls <span id="voiceCapBadge" class="badge">Neural Swara</span></h2>
       <div class="stack" style="gap:8px">
         <div class="grid2">
@@ -469,7 +544,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-csub="live">
       <h2>1-Tap Ecosystem Controls <span id="supremeBadge" class="badge">Supreme Ready</span></h2>
       <div class="grid2">
         <button class="btn-ok" id="actSupreme" style="grid-column:span 2">⚡ Run Supreme Cycle (Observe + Heal)</button>
@@ -480,23 +555,23 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-csub="live">
       <h2>KMJ Ecosystem Matrix <span style="display:flex;gap:6px;align-items:center"><span id="ecoHealthBadge" class="badge">- / 8</span><button class="btn-chip" id="ecoScanBtn" style="padding:3px 9px;font-size:11px">Scan All</button></span></h2>
       <div id="ecoMatrix"><span style="color:var(--mute)">Loading KMJ ecosystem...</span></div>
     </div>
 
-    <div class="card" id="llmPoolCard">
+    <div class="card hidden" id="llmPoolCard" data-csub="ai">
       <h2>13-Tier Free Cloud LLM Pool <span id="llmPoolBadge" class="badge">Zero-Cost</span></h2>
       <div id="llmPoolList"><span style="color:var(--mute)">Syncing ModelFabric &amp; free LLM providers...</span></div>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="ai">
       <h2>OTel GenAI Telemetry <span id="otelBadge" class="badge">v5.1</span> <button class="btn-chip" id="otelRefreshBtn" style="padding:3px 9px;font-size:11px">Refresh</button></h2>
       <div id="otelDemotions" style="margin-bottom:8px"></div>
       <div id="otelSpans"><span style="color:var(--mute)">No GenAI spans recorded yet.</span></div>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="dev">
       <h2>24x7 Autonomous Dev Engine <span class="badge">v4.0</span></h2>
       <form id="devPlanForm" class="stack">
         <select id="devRepoSel" style="background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit">
@@ -515,7 +590,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <div id="ciRepairList" style="margin-top:10px"><span style="color:var(--mute)">No CI self-heal events recorded yet.</span></div>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="dev">
       <h2>Greenfield Project Factory <span class="badge">Tier-C</span></h2>
       <form id="factoryForm" class="stack">
         <input id="facName" placeholder="Repo slug (e.g. kmj-analytics-edge)" required>
@@ -530,7 +605,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       </form>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="routines">
       <h2>Lock-Screen Push & Dream Engine <span id="pushBadge" class="badge">0 devices</span></h2>
       <div class="grid2">
         <button class="btn-ok" id="pushEnableBtn">Enable Lock-Screen Push</button>
@@ -543,7 +618,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <input type="file" id="brainFileInput" accept="application/json" class="hidden">
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="routines">
       <h2>Autonomous Recurring Routines</h2>
       <form id="routineForm" class="stack">
         <div style="display:flex;gap:6px">
@@ -566,7 +641,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       <div id="routineList" style="margin-top:10px"><span style="color:var(--mute)">No recurring routines yet.</span></div>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="dev">
       <h2>Launch Custom Mission</h2>
       <form id="missionForm" class="stack">
         <input id="missionInput" placeholder="e.g. status | fleet.read_queue | ask explain today status" required>
@@ -574,7 +649,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
       </form>
     </div>
 
-    <div class="card">
+    <div class="card hidden" data-csub="dev">
       <h2>Missions & Jobs</h2>
       <div id="jobs"><span style="color:var(--mute)">No jobs yet.</span></div>
     </div>
@@ -652,18 +727,18 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 
 <div class="composer" id="composerBar">
   <form id="chatForm">
-    <button type="button" class="btn-mic" id="micBtn" title="Speak Hinglish">Mic</button>
-    <input id="msgInput" placeholder="Kristi se kuch bhi poocho (Hinglish/English)..." autocomplete="off">
-    <button class="btn-ok" type="submit" style="flex:0">Send</button>
+    <button type="button" class="btn-mic" id="micBtn" title="Speak Hinglish" aria-label="Voice Mic"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
+    <input id="msgInput" placeholder="Message Kristi AI..." autocomplete="off">
+    <button class="btn-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
   </form>
 </div>
 
 <nav class="tabs">
-  <button class="active" data-tab="chat"><span class="ic">&#128172;</span><span>Chat</span></button>
-  <button data-tab="growth"><span class="ic">&#128640;</span><span>Growth</span></button>
-  <button data-tab="control"><span class="ic">&#9889;</span><span>Control</span></button>
-  <button data-tab="approvals"><span class="ic">&#128737;</span><span>Approve<span id="navBadge" class="pill-cnt hidden">0</span></span></button>
-  <button data-tab="memory"><span class="ic">&#129504;</span><span>Memory</span></button>
+  <button class="active" data-tab="chat"><span class="ic-wrap"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span>Chat</span></button>
+  <button data-tab="growth"><span class="ic-wrap"><svg viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span><span>Growth</span></button>
+  <button data-tab="control"><span class="ic-wrap"><svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span><span>Control</span></button>
+  <button data-tab="approvals"><span class="ic-wrap"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span id="navBadge" class="pill-cnt hidden">0</span></span><span>Approve</span></button>
+  <button data-tab="memory"><span class="ic-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg></span><span>Brain</span></button>
 </nav>
 
 <script>
@@ -815,9 +890,22 @@ function addMsg(text, cls) {
   hist.push({ text: String(text), cls: cls || '' });
   saveHistory(hist);
   renderChat();
-  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.scrollTo({ top: mainEl.scrollHeight, behavior: 'smooth' });
 }
 document.getElementById('clearChatBtn').onclick = () => { localStorage.removeItem(CHAT_KEY); renderChat(); };
+
+function switchControlSub(sub) {
+  document.querySelectorAll('#tab-control [data-csub]').forEach(el => {
+    el.classList.toggle('hidden', el.dataset.csub !== sub);
+  });
+  document.querySelectorAll('#ctrlSegBar [data-csub-btn]').forEach(b => {
+    b.classList.toggle('active', b.dataset.csubBtn === sub);
+  });
+}
+document.querySelectorAll('#ctrlSegBar [data-csub-btn]').forEach(b => {
+  b.onclick = () => switchControlSub(b.dataset.csubBtn);
+});
 
 function switchTab(name) {
   ['chat','growth','control','approvals','memory'].forEach(t => {
@@ -825,6 +913,8 @@ function switchTab(name) {
   });
   document.getElementById('composerBar').classList.toggle('hidden', name !== 'chat');
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.scrollTo({ top: name === 'chat' ? mainEl.scrollHeight : 0, behavior: 'instant' });
 }
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
@@ -942,7 +1032,7 @@ async function refresh() {
     MUTED_UNTIL = Number(s.mutedUntil || 0);
     const mb = document.getElementById('muteBtn');
     const remMin = MUTED_UNTIL > Date.now() ? Math.ceil((MUTED_UNTIL - Date.now()) / 60000) : 0;
-    mb.textContent = remMin > 0 ? ('Muted ' + remMin + 'm') : 'Mute';
+    mb.title = remMin > 0 ? ('Muted ' + remMin + 'm — tap to unmute') : 'Mute alerts 1h';
     mb.classList.toggle('on', remMin > 0);
 
     const pb = document.getElementById('pushBadge');
@@ -1249,7 +1339,8 @@ async function sendChat(q, fromVoice = false) {
   typing.className = 'msg typing';
   typing.textContent = 'Kristi soch rahi hai...';
   log.appendChild(typing);
-  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.scrollTo({ top: mainEl.scrollHeight, behavior: 'smooth' });
   try {
     const r = await api('/api/chat', { text: q, history: recentHistory, fromVoice: Boolean(fromVoice || VOICE_OUT), multiStep: MULTI_STEP });
     typing.remove();
@@ -1971,9 +2062,9 @@ else {
   if (rec) {
     rec.interimResults = true;
     rec.maxAlternatives = 3;
-    rec.onstart = () => { recLastInterim = ''; recGotFinal = false; micBtn.classList.add('rec'); micBtn.textContent = '...'; };
+    rec.onstart = () => { recLastInterim = ''; recGotFinal = false; micBtn.classList.add('rec'); };
     rec.onend = () => {
-      micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+      micBtn.classList.remove('rec');
       if (!recGotFinal && recLastInterim.trim().length >= 2) {
         const recovered = recLastInterim.trim();
         recLastInterim = '';
@@ -1996,9 +2087,9 @@ else {
     unlockMobileAudio();
     stopAllSpeech();
     if (canUseNeuralStt()) {
-      micBtn.classList.add('rec'); micBtn.textContent = 'REC';
+      micBtn.classList.add('rec');
       const ok = await startVadRecorder(async blob => {
-        micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+        micBtn.classList.remove('rec');
         try {
           const sttHdrs = ACCESS ? { 'Authorization': 'Bearer ' + ACCESS, 'Content-Type': blob.type || 'audio/webm' } : { 'Content-Type': blob.type || 'audio/webm' };
           const res = await fetch('/api/voice/stt?lang=' + encodeURIComponent(VOICE_LANG), {
@@ -2019,11 +2110,11 @@ else {
         }
         showToast('Mic retry karein', true);
       }, null, () => {
-        micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+        micBtn.classList.remove('rec');
         if (startChatBrowserMic()) showToast('Smart Browser Mic active — boliye!');
       });
       if (ok) return;
-      micBtn.classList.remove('rec'); micBtn.textContent = 'Mic';
+      micBtn.classList.remove('rec');
     }
     startChatBrowserMic();
   };
