@@ -213,10 +213,11 @@ function chunkTextForHttpTts(text, maxLen = 175) {
 export async function synthesizeGoogleHttpTts({
   text,
   lang = 'hi-IN',
-  timeoutMs = 5500,
+  timeoutMs = 6000,
   fetchImpl = fetch,
 } = {}) {
-  const spoken = prepareForSpeech(text).slice(0, 900)
+  const prepared = prepareForSpeech(String(text || ''), { maxChars: 900, preferredLang: lang })
+  const spoken = String(prepared?.speechText || text || '').trim().slice(0, 900)
   if (!spoken) return { ok: false, fallback: true, error: 'EMPTY_TEXT' }
   const tl = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'hi'
   const chunks = chunkTextForHttpTts(spoken, 175)
@@ -254,7 +255,7 @@ export async function synthesizeGoogleHttpTts({
 }
 
 export async function synthesizeBestTts(opts = {}) {
-  const edge = await synthesizeEdgeNeuralTts(opts)
+  const edge = await synthesizeEdgeNeuralTts({ ...opts, timeoutMs: Math.max(5500, Number(opts.timeoutMs) || 5500) })
   if (edge?.ok && edge.audio?.length) return edge
   const gtts = await synthesizeGoogleHttpTts({
     text: opts.text,
