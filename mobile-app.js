@@ -2581,6 +2581,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
   const hasValidAuth = req => {
     const bearer = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
     if (bearer && safeEqualToken(bearer, appToken)) return true
+    const xToken = String(req.headers['x-kristi-token'] ?? '').trim()
+    if (xToken && safeEqualToken(xToken, appToken)) return true
     const cookieSig = getCookieValue(req, SESSION_COOKIE_NAME)
     return Boolean(cookieSig && safeEqualToken(cookieSig, sessionCookieSig))
   }
@@ -2790,6 +2792,83 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
       }
       authFails.delete(clientIp)
       try {
+        if (req.method === 'GET' && url.pathname === '/api/status') {
+          const pendingCount = gate ? gate.db.prepare(
+            "SELECT COUNT(*) AS c FROM pending_approvals WHERE status='pending' AND expires_ms > ?"
+          ).get(Date.now())?.c || 0 : 0
+          const mf = typeof modelFabricHealth === 'function' ? modelFabricHealth() : null
+          const rawHost = typeof hostVitals === 'function' ? hostVitals() : {}
+          sendJson(res, 200, {
+            ok: true,
+            version: APP_VERSION,
+            host: {
+              load1m: rawHost?.load1m ?? rawHost?.load ?? '--',
+              ramPct: rawHost?.ramPct ?? rawHost?.memPct ?? '--',
+              diskPct: rawHost?.diskPct ?? '--',
+              uptime: rawHost?.uptime ?? '--',
+            },
+            site: watchdog?.lastSite || { up: true },
+            modelFabric: mf || { status: 'ModelFabric Ready' },
+            alerts: watchdog?.activeAlerts || [],
+            alertsCount: Array.isArray(watchdog?.activeAlerts) ? watchdog.activeAlerts.length : 0,
+            pendingApprovals: pendingCount,
+            mutedUntil: heartbeat ? heartbeat.mutedUntil() : '',
+          })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/approvals') {
+          const pending = gate ? gate.db.prepare(
+            "SELECT id, tier, action, target, target_hash, payload_hash, diff_summary, expires_ms FROM pending_approvals WHERE status='pending' AND expires_ms > ? ORDER BY created_ms DESC LIMIT 20"
+          ).all(Date.now()).map(r => ({
+            id: r.id,
+            tier: r.tier,
+            action: r.action,
+            target: r.target,
+            summary: r.diff_summary,
+            diff_summary: r.diff_summary,
+            expires_ms: r.expires_ms,
+            sig: gate.sign(r.id, r.action, r.target_hash, r.payload_hash, r.expires_ms),
+          })) : []
+          sendJson(res, 200, { ok: true, pending, approvals: pending })
+          return
+        }
+        const approvalMatch = url.pathname.match(/^\/api\/approvals\/([^/]+)\/(approve|reject)$/)
+        if (req.method === 'POST' && approvalMatch) {
+          const approvalId = decodeURIComponent(approvalMatch[1])
+          const op = approvalMatch[2]
+          if (!gate) throw Error('APPROVAL_GATE_DISABLED')
+          if (op === 'reject') {
+            gate.reject(approvalId)
+            sendJson(res, 200, { ok: true, message: 'Rejected' })
+            return
+          }
+          const row = gate.db.prepare(
+            "SELECT id, action, target_hash, payload_hash, expires_ms FROM pending_approvals WHERE id = ? AND status = 'pending'"
+          ).get(approvalId)
+          if (!row) { sendJson(res, 404, { error: 'APPROVAL_NOT_FOUND' }); return }
+          const sig = gate.sign(row.id, row.action, row.target_hash, row.payload_hash, row.expires_ms)
+          const approved = gate.approve(row.id, sig, null)
+          const execution = await executeApprovedAction(approved, {
+            queue, memory, gate, dream, webPush, answerFn, remote: currentRemote(),
+            hostVitals, watchdog, mailBridge, growth, ciHealer: ciHealLoop, mcpBridge, projectsDir,
+          })
+          sendJson(res, 200, { ok: true, execution, message: 'Approved & Executed' })
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/ecosystem/status') {
+          const snap = ecosystem ? ecosystem.latest() : null
+          const list = Array.isArray(snap?.products) ? snap.products : (Array.isArray(snap?.items) ? snap.items : [])
+          const products = list.map((p, i) => ({
+            id: p.id || String(i),
+            name: p.name || p.id || 'KMJ Service',
+            status: p.status || (p.ok === false ? 'WARN' : 'ONLINE'),
+            host: p.host || 'KMJ-elite',
+            summary: p.summary || p.role || p.url || '',
+            ok: p.ok !== false,
+          }))
+          sendJson(res, 200, { ok: true, products, ecosystem: snap })
+          return
+        }
         if (req.method === 'GET' && url.pathname === '/api/state') {
           const jobs = queue.db.prepare(
             'SELECT id, state, attempt, substr(result, 1, 200) AS result FROM jobs ORDER BY rowid DESC LIMIT 20'
