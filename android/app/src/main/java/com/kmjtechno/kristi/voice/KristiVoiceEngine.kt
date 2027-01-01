@@ -133,7 +133,7 @@ class KristiVoiceEngine(
 
     fun startListening(langTag: String = "hi-IN") {
         mainHandler.post {
-            stopSpeaking()
+            stopSpeakingInternal(resetStatus = false)
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 onState(false, false, "Google Speech Services not installed on device")
                 emitDiag("STT Missing", ttsEngineName, "SpeechRecognizer unavailable")
@@ -207,7 +207,8 @@ class KristiVoiceEngine(
         onDone: () -> Unit = {}
     ) {
         mainHandler.post {
-            stopSpeaking()
+            // CRITICAL FIX: stop previous playback synchronously so it NEVER kills the new MediaPlayer
+            stopSpeakingInternal(resetStatus = false)
             onSpeakComplete = onDone
             val volPct = getMediaVolumePct()
             val volWarn = if (volPct == 0) " (Phone Media Volume 0% hai!)" else ""
@@ -320,22 +321,30 @@ class KristiVoiceEngine(
         }
     }
 
-    fun stopSpeaking() {
-        mainHandler.post {
-            runCatching {
-                mediaPlayer?.stop()
-                mediaPlayer?.release()
-            }
-            mediaPlayer = null
-            runCatching { tts?.stop() }
-            abandonSpeechFocus()
+    private fun stopSpeakingInternal(resetStatus: Boolean) {
+        runCatching {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        }
+        mediaPlayer = null
+        runCatching { tts?.stop() }
+        abandonSpeechFocus()
+        if (resetStatus) {
             onState(false, false, "Tap mic to speak")
         }
     }
 
+    fun stopSpeaking() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopSpeakingInternal(resetStatus = true)
+        } else {
+            mainHandler.post { stopSpeakingInternal(resetStatus = true) }
+        }
+    }
+
     fun release() {
-        stopSpeaking()
         mainHandler.post {
+            stopSpeakingInternal(resetStatus = false)
             runCatching { recognizer?.destroy() }
             runCatching { tts?.shutdown() }
         }

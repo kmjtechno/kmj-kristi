@@ -32,7 +32,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v7.0.0)
+      - name: Build Native Android APK (v7.0.1)
         working-directory: android
         run: gradle assembleDebug --no-daemon --stacktrace
 
@@ -44,18 +44,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 700,
-            "versionName": "7.0.0",
+            "versionCode": 701,
+            "versionName": "7.0.1",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v7.0.0: Exact Locked KMJ Main Platform Theme & Official Logo/Icon, 3-Tier Bulletproof Hindi/Hinglish Voice + Live Diagnostics, 5-Tab Super Admin Control Plane, Private In-App OTA Auto-Updater."
+            "releaseNotes": "v7.0.1: Critical Voice Playback Race Fix (MediaPlayer no longer killed immediately after start()) + Real Neural Hindi/Hinglish Voice via edge-neural-py (hi-IN-SwaraNeural / en-IN-NeerjaNeural)."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v7.0.0
+          name: Kristi-AI-Native-Android-v7.0.1
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
