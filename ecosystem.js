@@ -84,7 +84,7 @@ export class EcosystemCoordinator {
         }
       }
       if (p.id === 'kmj-mail-engine') {
-        const me = svcMap.get('kmj-mail-engine.service') || svcMap.get('kmj-mail-engine')
+        const me = svcMap.get('kmj-mail-engine-production-candidate.service') || svcMap.get('kmj-mail-engine.service') || svcMap.get('kmj-mail-engine')
         const pf = svcMap.get('postfix.service') || svcMap.get('postfix')
         const lane = laneMap.get(p.id)
         const primarySvc = me || pf
