@@ -3,7 +3,15 @@
 // multi-tier Hinglish Neural STT (local whisper.cpp + Groq whisper-large-v3-turbo with KMJ vocab biasing),
 // and crisp spokenReply summarization for instant commands.
 import { createHash, randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 import { normalizeSpokenText, prepareForSpeech } from './voice-engine.js'
+
+const VOICE_HERE = dirname(fileURLToPath(import.meta.url))
 
 const EDGE_TRUSTED_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
 const EDGE_CHROMIUM_VER = '143.0.3650.75'
@@ -254,8 +262,83 @@ export async function synthesizeGoogleHttpTts({
   }
 }
 
+function resolveEdgeTtsBin() {
+  const candidates = [
+    join(VOICE_HERE, '.venv-tts', 'bin', 'edge-tts'),
+    '/usr/local/bin/edge-tts',
+    '/usr/bin/edge-tts',
+  ]
+  for (const bin of candidates) {
+    if (existsSync(bin)) return bin
+  }
+  return ''
+}
+
+export async function synthesizeEdgePythonTts({
+  text,
+  persona = 'auto',
+  lang = 'hi-IN',
+  rate = 1.0,
+  pitch = 1.0,
+  timeoutMs = 12000,
+} = {}) {
+  const bin = resolveEdgeTtsBin()
+  if (!bin) return { ok: false, fallback: true, error: 'EDGE_TTS_PY_NOT_INSTALLED' }
+  const voiceObj = resolveNeuralVoice(persona, lang)
+  const prepared = prepareForSpeech(String(text || ''), { maxChars: 900, preferredLang: voiceObj.lang })
+  const spokenText = String(prepared?.speechText || text || '').trim().slice(0, 900)
+  if (!spokenText) return { ok: false, fallback: true, error: 'EMPTY_TEXT' }
+
+  const clampedRate = Math.max(0.75, Math.min(1.35, Number(rate) || 1.0))
+  const ratePct = Math.round((clampedRate - 1) * 100)
+  const rateArg = `${ratePct >= 0 ? '+' : ''}${ratePct}%`
+  const clampedPitch = Math.max(0.85, Math.min(1.2, Number(pitch) || 1.0))
+  const pitchHz = Math.round((clampedPitch - 1) * 40)
+  const pitchArg = `${pitchHz >= 0 ? '+' : ''}${pitchHz}Hz`
+  const outPath = join(tmpdir(), `kristi-tts-${randomUUID()}.mp3`)
+
+  return new Promise(resolve => {
+    execFile(
+      bin,
+      [
+        `--voice=${voiceObj.id}`,
+        `--rate=${rateArg}`,
+        `--pitch=${pitchArg}`,
+        '--text',
+        spokenText,
+        '--write-media',
+        outPath,
+      ],
+      { timeout: timeoutMs, windowsHide: true },
+      (err) => {
+        try {
+          if (!err && existsSync(outPath)) {
+            const audio = readFileSync(outPath)
+            if (audio.length > 128) {
+              resolve({
+                ok: true,
+                audio,
+                contentType: 'audio/mpeg',
+                voice: voiceObj.id,
+                lang: voiceObj.lang,
+                provider: 'edge-neural-py',
+              })
+              return
+            }
+          }
+          resolve({ ok: false, fallback: true, error: err?.message?.slice(0, 120) || 'EDGE_PY_EMPTY' })
+        } finally {
+          try { if (existsSync(outPath)) unlinkSync(outPath) } catch {}
+        }
+      }
+    )
+  })
+}
+
 export async function synthesizeBestTts(opts = {}) {
-  const edge = await synthesizeEdgeNeuralTts({ ...opts, timeoutMs: Math.max(5500, Number(opts.timeoutMs) || 5500) })
+  const pyEdge = await synthesizeEdgePythonTts(opts)
+  if (pyEdge?.ok && pyEdge.audio?.length) return pyEdge
+  const edge = await synthesizeEdgeNeuralTts({ ...opts, timeoutMs: Math.max(4000, Number(opts.timeoutMs) || 4000) })
   if (edge?.ok && edge.audio?.length) return edge
   const gtts = await synthesizeGoogleHttpTts({
     text: opts.text,
@@ -267,7 +350,7 @@ export async function synthesizeBestTts(opts = {}) {
   return {
     ok: false,
     fallback: true,
-    error: `${edge?.error || 'EDGE_ERR'} | ${gtts?.error || 'GTTS_ERR'}`,
+    error: `${pyEdge?.error || 'EDGE_PY_ERR'} | ${edge?.error || 'EDGE_ERR'} | ${gtts?.error || 'GTTS_ERR'}`,
   }
 }
 
