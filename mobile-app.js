@@ -2613,12 +2613,15 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         }
         if (req.method === 'POST' && url.pathname === '/api/supreme/cycle') {
           if (!supreme) throw Error('SUPREME_ORCHESTRATOR_DISABLED')
+          const fleetOverview = typeof fetchFleetOverview === 'function' ? await fetchFleetOverview().catch(() => null) : null
           const cycle = await supreme.runCycle({
             ecosystem,
             queue,
             gate,
             dream,
             remote: currentRemote(),
+            fleetOverview,
+            modelFabricStatus: probeModelFabricHealth || modelFabricHealth,
             hostVitals,
             watchdog,
             ciHeal: ciHealLoop,
@@ -2676,7 +2679,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const { plan, proposal } = proposeNewProject(gate, {
             name: body.name,
             blueprint: body.blueprint || 'node24-zero-dep-service',
-            description: body.description || '',
+            description: body.description || body.summary || '',
             origin: 'owner',
           })
           if (proposal?.status === 'pending') {
@@ -2700,7 +2703,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
         }
         if (req.method === 'POST' && url.pathname === '/api/ecosystem/scan') {
           if (!ecosystem) throw Error('ECOSYSTEM_DISABLED')
-          const snap = await ecosystem.scan({ remote: currentRemote(), services: watchdog?.lastServices || null })
+          const fleetOverview = typeof fetchFleetOverview === 'function' ? await fetchFleetOverview().catch(() => null) : null
+          const snap = await ecosystem.scan({ remote: currentRemote(), fleetOverview, services: watchdog?.lastServices || null })
           dream?.recordEvent('ecosystem_scan', { healthy: snap.healthyCount, total: snap.totalCount }, 'owner')
           sendJson(res, 200, { ok: true, ecosystem: snap })
           return
@@ -2761,8 +2765,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           const r = routines.add({
             name: body.name,
-            action: body.action,
-            intervalMin: body.intervalMin,
+            action: body.action || body.command,
+            intervalMin: body.intervalMin ?? body.intervalMinutes,
             notifyPush: Boolean(body.notifyPush),
           })
           dream?.recordEvent('routine_added', { id: r.id, action: r.action, intervalMin: r.intervalMin }, 'owner')
