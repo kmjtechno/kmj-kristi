@@ -69,6 +69,8 @@ test('mobile-app: serves 4-tab UI, PWA icons, host vitals, missions, approvals, 
     assert.ok(html.includes('hudSupremeBtn'))
     assert.ok(html.includes('ctrlSegBar'))
     assert.ok(html.includes('ic-wrap'))
+    assert.ok(html.includes('chatHero'))
+    assert.ok(html.includes('composerVoiceBtn'))
     assert.equal((await fetch(base + '/icon-192.png')).status, 200)
     assert.equal((await fetch(base + '/icon-512.png')).status, 200)
     assert.equal((await fetch(base + '/manifest.json')).status, 200)

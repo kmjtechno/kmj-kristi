@@ -77,7 +77,7 @@ export async function synthesizeEdgeNeuralTts({
   lang = 'hi-IN',
   rate = 1.0,
   pitch = 1.0,
-  timeoutMs = 8000,
+  timeoutMs = 3500,
   WebSocketImpl = globalThis.WebSocket,
 } = {}) {
   const voiceObj = resolveNeuralVoice(persona, lang)

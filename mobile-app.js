@@ -272,6 +272,41 @@ input:focus,textarea:focus{outline:2px solid rgba(225,50,66,.6);outline-offset:1
   background:linear-gradient(145deg,var(--red),var(--red-dark));color:#fff;
   box-shadow:0 4px 14px rgba(225,50,66,.38);
 }
+.composer .btn-live{
+  width:38px;height:38px;padding:0;border-radius:50%;flex:0 0 38px;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,#14b8a6,#0f766e);color:#fff;
+  box-shadow:0 4px 14px rgba(20,184,166,.35);
+}
+.chat-hero{
+  display:flex;flex-direction:column;align-items:center;text-align:center;
+  padding:26px 10px 10px;gap:14px;
+}
+.hero-orb{
+  width:88px;height:88px;border-radius:50%;cursor:pointer;position:relative;
+  background:radial-gradient(circle at 32% 28%,#ff6b78,#e13242 54%,#1c2130 100%);
+  box-shadow:0 0 38px rgba(225,50,66,.45),inset 0 2px 12px rgba(255,255,255,.32);
+  display:flex;align-items:center;justify-content:center;
+  animation:orbPulse 3.2s ease-in-out infinite;
+}
+.hero-orb img{width:46px;height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.25)}
+.hero-title{font-size:21px;font-weight:800;letter-spacing:-.02em;margin:0}
+.hero-sub{font-size:13px;color:var(--mute);margin:-8px 0 2px}
+.sugg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.sugg-card{
+  background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:13px 12px;text-align:left;color:var(--ink);
+  display:flex;flex-direction:column;gap:4px;
+  box-shadow:inset 0 1px 0 var(--hi),0 8px 20px rgba(0,0,0,.18);
+}
+.sugg-card strong{font-size:13px;font-weight:700}
+.sugg-card span{font-size:11.5px;color:var(--mute);font-weight:500}
+.status-pill{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  background:rgba(28,33,48,.75);border:1px solid var(--line);border-radius:999px;
+  padding:6px 12px;font-size:12px;color:var(--mute);
+}
+.status-pill-left{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 nav.tabs{
   position:fixed;bottom:0;left:0;right:0;z-index:20;
@@ -404,35 +439,28 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </form>
   </section>
 
-  <!-- TAB 1: CHAT + KRISTI LIVE HUD + VOICE -->
+  <!-- TAB 1: CLEAN MOBILE AI ASSISTANT + LIVE VOICE -->
   <section id="tab-chat" class="stack">
-    <div class="hud" id="kristiHud">
-      <div class="hud-top">
-        <div class="hud-line"><span class="dot" id="hudDot"></span><span id="hudHeadline">Kristi AI Command HUD connecting...</span></div>
-      </div>
-      <div id="hudAlert" class="alert-strip hidden"></div>
-      <div class="hud-actions">
-        <button class="btn-ok" id="kristiVoiceBtn">Kristi Live Voice</button>
-        <button class="btn-no" id="briefMeBtn">Brief Me</button>
-      </div>
-      <div class="chips" style="padding-bottom:0">
-        <button class="btn-chip" id="hudSupremeBtn">⚡ Supreme Cycle</button>
-        <button class="btn-chip" id="hudEcoBtn">🛰️ Ecosystem Scan</button>
-        <button class="btn-chip" id="multiStepBtn" title="Enable multi-step ReAct autonomous reasoning">🧠 Deep Agent: OFF</button>
+    <div class="status-pill" id="kristiHud">
+      <div class="status-pill-left"><span class="dot" id="hudDot"></span><span id="hudHeadline">Kristi AI ready</span></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+        <button class="btn-chip" id="multiStepBtn" style="padding:3px 8px;font-size:11px" title="Multi-step Deep Agent">Deep: OFF</button>
+        <button class="btn-chip" id="clearChatBtn" style="padding:3px 8px;font-size:11px">New</button>
       </div>
     </div>
-    <div class="chips">
-      <button class="btn-chip" data-q="briefing">Briefing</button>
-      <button class="btn-chip" data-q="modelfabric status">ModelFabric</button>
-      <button class="btn-chip" data-q="ecosystem status">Ecosystem</button>
-      <button class="btn-chip" data-q="seo check">SEO &amp; GEO</button>
-      <button class="btn-chip" data-q="marketing draft KMJ TECHNO Cloud & AI Suite">Marketing</button>
-      <button class="btn-chip" data-q="server health">Server</button>
-      <button class="btn-chip" data-q="kmjtechno.com check">Site Check</button>
-      <button class="btn-chip" data-q="ssl check">SSL</button>
-      <button class="btn-chip" data-q="services check">Services</button>
-      <button class="btn-chip" data-q="outbox">Outbox</button>
-      <button class="btn-chip" id="clearChatBtn">Clear</button>
+    <div id="hudAlert" class="alert-strip hidden"></div>
+    <div id="chatHero" class="chat-hero">
+      <div class="hero-orb" id="kristiVoiceBtn" title="Start Kristi Live Voice">
+        <img src="/icon-192.png" alt="Kristi AI">
+      </div>
+      <h2 class="hero-title" style="text-transform:none;letter-spacing:-.02em;color:var(--ink);font-size:21px;margin:0">Namaste! Main Kristi hoon</h2>
+      <p class="hero-sub">Orb tap karke Live Voice bolo, ya niche type karo</p>
+      <div class="sugg-grid">
+        <button type="button" class="sugg-card" id="briefMeBtn"><strong>Live Briefing</strong><span>Server, site &amp; alerts</span></button>
+        <button type="button" class="sugg-card" id="hudEcoBtn" data-q="ecosystem status"><strong>Ecosystem 8/8</strong><span>Scan all KMJ apps</span></button>
+        <button type="button" class="sugg-card" id="hudSupremeBtn"><strong>Supreme Cycle</strong><span>Auto-observe &amp; heal</span></button>
+        <button type="button" class="sugg-card" data-q="modelfabric status"><strong>ModelFabric AI</strong><span>Check free LLM pool</span></button>
+      </div>
     </div>
     <div class="chat-box" id="chatLog"></div>
   </section>
@@ -538,7 +566,7 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
         <div class="grid2">
           <button class="btn-no" id="vsAutoSpeakBtn">Auto-Speak: OFF</button>
           <button class="btn-no" id="vsHandsFreeBtn">Hands-Free: ON</button>
-          <button class="btn-no" id="vsBargeInBtn">Barge-In: ON</button>
+          <button class="btn-no" id="vsBargeInBtn">Barge-In: OFF</button>
           <button class="btn-ok" id="vsTestVoiceBtn">Test Kristi Voice</button>
         </div>
       </div>
@@ -727,9 +755,10 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
 
 <div class="composer" id="composerBar">
   <form id="chatForm">
-    <button type="button" class="btn-mic" id="micBtn" title="Speak Hinglish" aria-label="Voice Mic"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
+    <button type="button" class="btn-mic" id="micBtn" title="Voice Dictation" aria-label="Voice Mic"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
     <input id="msgInput" placeholder="Message Kristi AI..." autocomplete="off">
-    <button class="btn-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
+    <button type="button" class="btn-live" id="composerVoiceBtn" title="Kristi Live Voice" aria-label="Live Voice"><svg viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg></button>
+    <button class="btn-send hidden" id="sendBtn" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
   </form>
 </div>
 
@@ -864,8 +893,10 @@ function renderChat() {
   const log = document.getElementById('chatLog');
   log.innerHTML = '';
   const hist = loadHistory();
-  const items = hist.length ? hist : [{ text: WELCOME, cls: '' }];
-  for (const m of items) {
+  const hero = document.getElementById('chatHero');
+  if (hero) hero.classList.toggle('hidden', hist.length > 0);
+  if (!hist.length) return;
+  for (const m of hist) {
     const d = document.createElement('div');
     d.className = 'msg' + (m.cls ? ' ' + m.cls : '');
     const txt = document.createElement('div');
@@ -1366,7 +1397,17 @@ document.getElementById('authForm').onsubmit = async e => {
   showToast('Kristi unlocked');
   refresh();
 };
-document.getElementById('chatForm').onsubmit = e => { e.preventDefault(); const f = document.getElementById('msgInput'); sendChat(f.value); f.value = ''; };
+const msgInputEl = document.getElementById('msgInput');
+const sendBtnEl = document.getElementById('sendBtn');
+const compVoiceBtnEl = document.getElementById('composerVoiceBtn');
+function syncComposerBtns() {
+  const hasText = !!(msgInputEl && msgInputEl.value.trim());
+  if (sendBtnEl) sendBtnEl.classList.toggle('hidden', !hasText);
+  if (compVoiceBtnEl) compVoiceBtnEl.classList.toggle('hidden', hasText);
+}
+if (msgInputEl) msgInputEl.addEventListener('input', syncComposerBtns);
+syncComposerBtns();
+document.getElementById('chatForm').onsubmit = e => { e.preventDefault(); const f = document.getElementById('msgInput'); sendChat(f.value); f.value = ''; syncComposerBtns(); };
 document.getElementById('syncBtn').onclick = () => { refresh(); showToast('Synced'); };
 document.getElementById('muteBtn').onclick = async () => {
   try {
@@ -1387,7 +1428,7 @@ document.getElementById('lockBtn').onclick = async () => {
   showToast('App locked');
   location.reload();
 };
-document.querySelectorAll('.btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
+document.querySelectorAll('.sugg-card[data-q]:not(#hudEcoBtn), .btn-chip[data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
 
 // Control Center & Full Power HUD actions
 async function triggerSupremeCycle() {
@@ -1404,7 +1445,7 @@ async function triggerSupremeCycle() {
 const msBtn = document.getElementById('multiStepBtn');
 function syncMultiStepBtn() {
   if (!msBtn) return;
-  msBtn.textContent = MULTI_STEP ? '🧠 Deep Agent: ON' : '🧠 Deep Agent: OFF';
+  msBtn.textContent = MULTI_STEP ? 'Deep: ON' : 'Deep: OFF';
   msBtn.classList.toggle('on', MULTI_STEP);
 }
 syncMultiStepBtn();
@@ -1683,7 +1724,7 @@ let VOICE_ENGINE = localStorage.getItem('kristi_voice_engine') || 'neural';
 let VOICE_PERSONA = localStorage.getItem('kristi_voice_persona') || 'swara';
 let VOICE_SPEED = Number(localStorage.getItem('kristi_voice_speed')) || 1.0;
 let VOICE_HANDSFREE = localStorage.getItem('kristi_voice_handsfree') !== '0';
-let VOICE_BARGEIN = localStorage.getItem('kristi_voice_bargein') !== '0';
+let VOICE_BARGEIN = localStorage.getItem('kristi_voice_bargein') === '1';
 let VOICE_CAP = { neuralTts: true, neuralStt: false, sttProvider: 'browser-fallback', ttsProvider: 'edge-neural' };
 let ACTIVE_AUDIO = null;
 let ACTIVE_AUDIO_URL = null;
@@ -1847,18 +1888,23 @@ function speakBrowserFallback(text, onDone) {
 async function fetchNeuralTtsBlob(chunkText, gen) {
   const ctrl = new AbortController();
   TTS_ABORTS.push(ctrl);
-  const res = await fetch('/api/voice/tts', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: hdrs(),
-    body: JSON.stringify({ text: chunkText, persona: VOICE_PERSONA, lang: VOICE_LANG, rate: VOICE_SPEED }),
-    signal: ctrl.signal,
-  });
-  if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
-  if (!res.ok || !(res.headers.get('content-type') || '').includes('audio/')) return null;
-  const blob = await res.blob();
-  if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
-  return blob;
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const res = await fetch('/api/voice/tts', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: hdrs(),
+      body: JSON.stringify({ text: chunkText, persona: VOICE_PERSONA, lang: VOICE_LANG, rate: VOICE_SPEED }),
+      signal: ctrl.signal,
+    });
+    if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('audio/')) return null;
+    const blob = await res.blob();
+    if (gen !== TTS_GEN || ctrl.signal.aborted) return null;
+    return blob;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function playAudioBlob(blob, gen) {
@@ -2086,6 +2132,7 @@ else {
   micBtn.onclick = async () => {
     unlockMobileAudio();
     stopAllSpeech();
+    if (startChatBrowserMic()) return;
     if (canUseNeuralStt()) {
       micBtn.classList.add('rec');
       const ok = await startVadRecorder(async blob => {
@@ -2100,23 +2147,19 @@ else {
           });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.text) { sendChat(data.text, true); return; }
-          if (res.status === 503 || data.fallback) {
-            coolDownNeuralStt();
-            if (startChatBrowserMic()) { showToast('Smart Browser Mic active — boliye!'); return; }
-          }
+          if (res.status === 503 || data.fallback) coolDownNeuralStt();
         } catch {
           coolDownNeuralStt();
-          if (startChatBrowserMic()) { showToast('Smart Browser Mic active — boliye!'); return; }
         }
         showToast('Mic retry karein', true);
       }, null, () => {
         micBtn.classList.remove('rec');
-        if (startChatBrowserMic()) showToast('Smart Browser Mic active — boliye!');
+        showToast('Mic permission check karein', true);
       });
       if (ok) return;
       micBtn.classList.remove('rec');
     }
-    startChatBrowserMic();
+    showToast('Mic available nahi hai', true);
   };
 }
 
@@ -2323,6 +2366,11 @@ async function startKvListen() {
   stopVadRecorder();
   if (kvRec) { try { kvRec.abort(); } catch {} }
 
+  if (SpeechRec) {
+    startBrowserKvListen();
+    return;
+  }
+
   if (canUseNeuralStt()) {
     const ok = await startVadRecorder(
       async blob => {
@@ -2341,18 +2389,10 @@ async function startKvListen() {
             await handleVoiceUtterance(data.text);
             return;
           }
-          if ((res.status === 503 || data.fallback) && SpeechRec) {
-            coolDownNeuralStt();
-            startBrowserKvListen('SMART MIC ACTIVE — BOLIYE...');
-            return;
-          }
+          if (res.status === 503 || data.fallback) coolDownNeuralStt();
           setKvState('', 'KUCH SUNAI NAHI DIYA — TAP ORB');
         } catch {
-          if (SpeechRec) {
-            coolDownNeuralStt();
-            startBrowserKvListen('SMART MIC ACTIVE — BOLIYE...');
-            return;
-          }
+          coolDownNeuralStt();
           setKvState('', 'TAP ORB TO SPEAK');
         }
       },
@@ -2360,7 +2400,6 @@ async function startKvListen() {
       err => {
         if (!kvActive) return;
         if (err === 'NO_SPEECH') setKvState('', 'KUCH SUNAI NAHI DIYA — THODA PAAS BOLIYE YA TAP ORB');
-        else if (SpeechRec) startBrowserKvListen();
         else setKvState('', 'TAP ORB TO SPEAK');
       },
       lvl => { if (kvActive) setOrbLevel(lvl); }
@@ -2368,15 +2407,17 @@ async function startKvListen() {
     if (ok) return;
   }
 
-  startBrowserKvListen();
+  setKvState('', 'MIC SUPPORTED NAHI HAI — TYPE KAREIN');
 }
 
-document.getElementById('kristiVoiceBtn').onclick = () => {
+function openLiveVoice() {
   unlockMobileAudio();
   kvActive = true;
   kvModal.classList.remove('hidden');
   loadVoiceConfig().finally(() => startKvListen());
-};
+}
+document.getElementById('kristiVoiceBtn').onclick = openLiveVoice;
+document.getElementById('composerVoiceBtn')?.addEventListener('click', openLiveVoice);
 document.getElementById('kvOrbBtn').onclick = () => { unlockMobileAudio(); if (kvActive) startKvListen(); };
 document.getElementById('kvListenBtn').onclick = () => { unlockMobileAudio(); if (kvActive) startKvListen(); };
 document.getElementById('kvReplayBtn')?.addEventListener('click', () => {
