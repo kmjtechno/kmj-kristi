@@ -21,6 +21,7 @@ import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { EcosystemCoordinator } from './ecosystem.js'
 import { CiSelfHealLoop } from './dev-orchestrator.js'
 import { SupremeOrchestrator } from './supreme-orchestrator.js'
+import { AutonomousCodeBridgeWorker } from './autonomous-worker.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -42,6 +43,7 @@ export function registerDefaultTools(registry) {
     { name: 'mail.send_kristi', tier: 'C', description: 'Send an owner-approved email from kristi@kmjtechno.com', keywords: 'email mail send kristi outreach marketing reply' },
     { name: 'mail.send_reply', tier: 'C', description: 'Send a drafted customer email reply', keywords: 'email mail reply send customer support' },
     { name: 'dev.orchestrate', tier: 'B', description: 'Plan and dispatch bounded 24x7 multi-repo engineering missions across all 8 KMJ repos', keywords: 'dev code repo mission pr ci self heal worktree' },
+    { name: 'dev.autonomous_cycle', tier: 'B', description: 'Run one bounded 24x7 CodeBridge fleet autopilot claim-execute-complete cycle with Ralph guardrails', keywords: 'autonomous 24x7 codebridge autopilot fleet worker tick' },
     { name: 'factory.create_project', tier: 'C', description: 'Scaffold a new zero-dependency KMJ TECHNO repository with Day-1 CI and security gates', keywords: 'new project scaffold factory repo blueprint create' },
   ]
   for (const t of defaults) registry.register(t)
@@ -125,6 +127,7 @@ if (import.meta.main) {
   const ecosystem = new EcosystemCoordinator(queue.db)
   const ciHeal = new CiSelfHealLoop(queue.db)
   const supreme = new SupremeOrchestrator(queue.db)
+  const autonomousWorker = mcpRead ? new AutonomousCodeBridgeWorker({ db: queue.db, mcpBridge: mcpRead }) : null
   let lastSupremeRunMs = 0
   let lastModelFabricHealth = null
   let watchdogRunning = false
@@ -221,7 +224,7 @@ if (import.meta.main) {
         }
         if (action === 'supreme.cycle') {
           const fleetOverview = await fetchFleetOverview()
-          const c = await supreme.runCycle({ ecosystem, queue, gate, dream, remote: currentRemote(), fleetOverview, modelFabricStatus: probeModelFabricHealth, hostVitals: () => readHostVitals(tgActive), watchdog, ciHeal })
+          const c = await supreme.runCycle({ ecosystem, queue, gate, dream, remote: currentRemote(), fleetOverview, modelFabricStatus: probeModelFabricHealth, hostVitals: () => readHostVitals(tgActive), watchdog, ciHeal, autonomousWorker })
           return `Supreme: ${c.healthScore}/100 (${c.autoHealed.length} healed, ${c.escalations.length} owner decisions)`
         }
         return (await executeTierATool(action, {}, { queue, gate, memory, remote: currentRemote(), hostVitals: () => readHostVitals(tgActive), growth, alerts: watchdog.activeAlerts })) || 'OK'
@@ -246,6 +249,7 @@ if (import.meta.main) {
         hostVitals: () => readHostVitals(tgActive),
         watchdog,
         ciHeal,
+        autonomousWorker,
       }).catch(() => null)
       if (cycle?.newlyNotifiable?.length && heartbeat.mutedUntil() <= Date.now()) {
         const top = cycle.newlyNotifiable[0]
@@ -336,6 +340,7 @@ if (import.meta.main) {
       ciHeal,
       supreme,
       mcpBridge: mcpRead,
+      autonomousWorker,
       modelFabricHealth: () => lastModelFabricHealth,
       probeModelFabricHealth,
       fetchFleetOverview,

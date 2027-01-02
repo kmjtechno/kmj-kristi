@@ -23,6 +23,13 @@ import {
   AutonomousCodeBridgeWorker,
 } from './autonomous-worker.js'
 import { SupremeOrchestrator } from './supreme-orchestrator.js'
+import { createKristiMobileApp } from './mobile-app.js'
+import { Missions } from './core.js'
+import { JarvisMemory } from './memory.js'
+import { ApprovalGate } from './governance.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 test('v8.0 adapters: expanded allowlist, persistent MCP session reuse, DLP redaction, and 8k truncation', async () => {
   assert.equal(isAllowedCodeBridgeTool('autopilot_claim'), true)
@@ -217,3 +224,58 @@ test('v8.0 autonomous-worker + supreme-orchestrator: Ralph exit, Rule-of-Two, Ci
   assert.equal(worker.ledger.verifyIntegrity().valid, true)
   db.close()
 })
+
+test('v8.0 mobile-app: exposes authenticated /api/autonomous/status and /api/autonomous/tick', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kristi-v80-app-'))
+  try {
+    const queue = new Missions(join(dir, 'missions.db'))
+    const memory = new JarvisMemory(queue.db)
+    const gate = new ApprovalGate(queue.db, 'v80-mobile-secret-2027-kmj')
+    const worker = new AutonomousCodeBridgeWorker({
+      db: queue.db,
+      mcpBridge: async tool => tool === 'autopilot_claim'
+        ? { task: { id: 't-api-1' }, leaseToken: '00000000-0000-0000-0000-000000000002' }
+        : { ok: true },
+    })
+    const appToken = 'kristi-v80-test-token-123456'
+    const server = createKristiMobileApp({
+      appToken,
+      queue,
+      memory,
+      gate,
+      autonomousWorker: worker,
+      fetchFleetOverview: async () => ({
+        totalAuthorizedProjects: 1,
+        ready: 1,
+        lanes: [{ device: 'kmj-kristi-kmj-elite', project: 'kmj-kristi', operational: true, queued: 1, availableSlots: 1 }],
+      }),
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address()
+    const base = `http://127.0.0.1:${port}`
+    try {
+      const stRes = await fetch(`${base}/api/autonomous/status`, { headers: { Authorization: `Bearer ${appToken}` } })
+      assert.equal(stRes.status, 200)
+      const st = await stRes.json()
+      assert.equal(st.enabled, true)
+      assert.equal(st.breaker.state, 'CLOSED')
+      assert.equal(st.ledgerIntegrity.valid, true)
+
+      const tickRes = await fetch(`${base}/api/autonomous/tick`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${appToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: 'kmj-kristi' }),
+      })
+      assert.equal(tickRes.status, 200)
+      const body = await tickRes.json()
+      assert.equal(body.tick.status, 'COMPLETED')
+      assert.equal(body.tick.taskId, 't-api-1')
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+      queue.db.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+

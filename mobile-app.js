@@ -2560,7 +2560,7 @@ document.getElementById('gateForm').onsubmit = async e => {
 </body>
 </html>`
 
-export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, strictAdminGate = null, voiceTtsFn = synthesizeBestTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
+export function createKristiMobileApp({ appToken, queue, memory, gate, registry, heartbeat, currentRemote = () => null, answerFn = null, aiReady = false, hostVitals = () => null, watchdog = null, probeSite = probePublicSite, webPush = null, dream = null, protocols = null, routines = null, telemetry = null, growth = null, mailBridge = null, ecosystem = null, ciHeal = null, supreme = null, mcpBridge = null, autonomousWorker = null, projectsDir = null, modelFabricHealth = () => null, probeModelFabricHealth = null, fetchFleetOverview = null, strictAdminGate = null, voiceTtsFn = synthesizeBestTts, voiceSttFn = transcribeAudio, aiKey = process.env.MODELFABRIC_API_KEY || process.env.KRISTI_AI_KEY || process.env.KMJ_AI_KEY || '', aiEndpoint = process.env.KRISTI_AI_ENDPOINT || '', groqKey = process.env.GROQ_API_KEY || '', localWhisperUrl = process.env.LOCAL_WHISPER_URL || '' }) {
   if (!appToken || String(appToken).length < 16) throw Error('appToken >=16 chars required')
   const ciHealLoop = ciHeal || (queue?.db ? new CiSelfHealLoop(queue.db) : null)
   const workflowJournal = queue?.db ? new WorkflowJournal(queue.db) : null
@@ -3346,6 +3346,33 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           sendJson(res, 200, { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })
           return
         }
+        if (req.method === 'GET' && url.pathname === '/api/autonomous/status') {
+          sendJson(res, 200, {
+            ok: true,
+            enabled: Boolean(autonomousWorker),
+            breaker: autonomousWorker?.breaker ? {
+              state: autonomousWorker.breaker.state,
+              openReason: autonomousWorker.breaker.openReason,
+              noProgressCount: autonomousWorker.breaker.noProgressCount,
+              sameErrorCount: autonomousWorker.breaker.sameErrorCount,
+            } : null,
+            ledgerIntegrity: autonomousWorker?.ledger ? autonomousWorker.ledger.verifyIntegrity() : null,
+            recentAudit: autonomousWorker?.ledger ? autonomousWorker.ledger.tail(15) : [],
+          })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/autonomous/tick') {
+          if (!autonomousWorker) { sendJson(res, 503, { ok: false, error: 'AUTONOMOUS_WORKER_DISABLED' }); return }
+          const body = await readJson(req).catch(() => ({}))
+          const fleetOverview = typeof fetchFleetOverview === 'function' ? await fetchFleetOverview().catch(() => null) : null
+          const tick = await autonomousWorker.runOnce({
+            fleetOverview,
+            targetProject: body?.project ? String(body.project).trim() : null,
+          })
+          dream?.recordEvent('autonomous_tick_manual', { status: tick.status, project: tick.project || null }, 'owner')
+          sendJson(res, 200, { ok: true, tick })
+          return
+        }
         if (req.method === 'GET' && url.pathname === '/api/otel') {
           sendJson(res, 200, {
             spans: dream?.listGenAiSpans ? dream.listGenAiSpans(25) : [],
@@ -3404,6 +3431,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             growth,
             ciHealer: ciHealLoop,
             mcpBridge,
+            autonomousWorker,
             projectsDir,
           })
           dream?.recordEvent('approval_executed', { id: body.id, action: approved.action, target: approved.target, executed: execution.executed }, 'owner')
