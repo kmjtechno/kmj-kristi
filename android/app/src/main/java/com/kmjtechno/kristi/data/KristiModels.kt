@@ -45,6 +45,15 @@ data class AutonomousStatus(
     val recentAudit: List<AutonomousAuditEvent> = emptyList()
 )
 
+data class RoutineItem(
+    val id: String,
+    val name: String,
+    val action: String,
+    val intervalMin: Int,
+    val enabled: Boolean,
+    val runCount: Int = 0
+)
+
 data class MemoryItem(
     val id: String,
     val kind: String,
@@ -76,14 +85,14 @@ data class HostVitals(
     val siteUp: Boolean? = null,
     val alertsCount: Int = 0,
     val mutedUntil: String = "",
-    val version: String = "v8.0.0",
+    val version: String = "v8.1.0",
     val modelFabricProvider: String = "ModelFabric Ready",
     val pendingApprovals: Int = 0
 )
 
 data class AndroidUpdateInfo(
-    val versionCode: Int = 800,
-    val versionName: String = "8.0.0",
+    val versionCode: Int = 810,
+    val versionName: String = "8.1.0",
     val releaseNotes: String = "",
     val apkReady: Boolean = false,
     val sizeBytes: Long = 0L,
@@ -117,6 +126,7 @@ data class KristiUiState(
     val continuousVoice: Boolean = false,
     val isListening: Boolean = false,
     val isThinking: Boolean = false,
+    val liveStepLabel: String = "",
     val isSpeaking: Boolean = false,
     val partialTranscript: String = "",
     val voiceStatus: String = "Tap mic to speak with Kristi",
@@ -127,6 +137,10 @@ data class KristiUiState(
     val isRunningTick: Boolean = false,
     val lastTickSummary: String = "",
     val isLaunchingMission: Boolean = false,
+    val routines: List<RoutineItem> = emptyList(),
+    val isRunningDream: Boolean = false,
+    val lastDreamSummary: String = "",
+    val isPushingBriefing: Boolean = false,
     val approvals: List<ApprovalItem> = emptyList(),
     val receipts: List<ReceiptItem> = emptyList(),
     val ecosystem: List<EcosystemItem> = emptyList(),

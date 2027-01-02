@@ -400,6 +400,145 @@ class KristiApiClient {
         }
     }
 
+    suspend fun sendChatStream(
+        baseUrl: String,
+        authSecret: String,
+        text: String,
+        fromVoice: Boolean,
+        history: List<ChatMessage>,
+        onStep: (String) -> Unit
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val streamAttempt = runCatching {
+            val histArr = JSONArray()
+            history.takeLast(4).forEach { m ->
+                histArr.put(JSONObject().put("role", m.role).put("content", m.text.take(400)))
+            }
+            val payload = JSONObject()
+                .put("text", text)
+                .put("fromVoice", fromVoice)
+                .put("history", histArr)
+            val req = reqBuilder(baseUrl, "/api/chat/stream", authSecret)
+                .addHeader("Accept", "text/event-stream")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Stream HTTP ${res.code}")
+                val reader = res.body?.charStream()?.buffered() ?: error("Empty SSE stream")
+                var currentEvent = ""
+                var finalPair: Pair<String, String>? = null
+                reader.useLines { lines ->
+                    lines.forEach { rawLine ->
+                        val line = rawLine.trim()
+                        when {
+                            line.startsWith("event:") -> {
+                                currentEvent = line.removePrefix("event:").trim()
+                            }
+                            line.startsWith("data:") -> {
+                                val dataStr = line.removePrefix("data:").trim()
+                                val obj = runCatching { JSONObject(dataStr) }.getOrNull() ?: return@forEach
+                                when (currentEvent) {
+                                    "status", "step" -> {
+                                        val label = obj.optString("label").ifBlank { obj.optString("phase") }
+                                        if (label.isNotBlank()) onStep(label)
+                                    }
+                                    "done" -> {
+                                        val reply = obj.optString("reply")
+                                            .ifBlank { obj.optString("text") }
+                                            .ifBlank { "No response from Kristi." }
+                                        val spoken = obj.optString("spokenReply").ifBlank { reply }
+                                        finalPair = reply to spoken
+                                    }
+                                    "error" -> {
+                                        error(obj.optString("error", "Stream error"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                finalPair ?: error("Stream ended without done payload")
+            }
+        }
+        if (streamAttempt.isSuccess) streamAttempt else sendChat(baseUrl, authSecret, text, fromVoice, history)
+    }
+
+    suspend fun fetchRoutines(baseUrl: String, authSecret: String): Result<List<RoutineItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = reqBuilder(baseUrl, "/api/routines", authSecret).get().build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Routines HTTP ${res.code}")
+                    val arr = JSONObject(res.body?.string().orEmpty()).optJSONArray("routines") ?: JSONArray()
+                    val out = mutableListOf<RoutineItem>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val enabledInt = o.optInt("enabled", if (o.optBoolean("enabled", false)) 1 else 0)
+                        out.add(
+                            RoutineItem(
+                                id = o.optString("id"),
+                                name = o.optString("name", o.optString("action", "Routine")),
+                                action = o.optString("action", ""),
+                                intervalMin = o.optInt("interval_min", o.optInt("intervalMin", 60)),
+                                enabled = enabledInt == 1,
+                                runCount = o.optInt("run_count", o.optInt("runCount", 0))
+                            )
+                        )
+                    }
+                    out
+                }
+            }
+        }
+
+    suspend fun toggleRoutine(
+        baseUrl: String,
+        authSecret: String,
+        id: String,
+        enabled: Boolean
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().put("id", id).put("enabled", enabled)
+            val req = reqBuilder(baseUrl, "/api/routines/toggle", authSecret)
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Toggle routine HTTP ${res.code}")
+                JSONObject(res.body?.string().orEmpty()).optBoolean("ok", true)
+            }
+        }
+    }
+
+    suspend fun runDreamConsolidation(baseUrl: String, authSecret: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = reqBuilder(baseUrl, "/api/dream", authSecret)
+                    .post("{}".toRequestBody(jsonMedia))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Dream HTTP ${res.code}")
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val merged = obj.optInt("consolidated", obj.optInt("merged", 0))
+                    val facts = obj.optInt("factsExtracted", obj.optInt("facts", 0))
+                    "Dream complete (consolidated: $merged, facts: $facts)"
+                }
+            }
+        }
+
+    suspend fun pushLiveBriefing(baseUrl: String, authSecret: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = reqBuilder(baseUrl, "/api/briefing/push", authSecret)
+                    .post("{}".toRequestBody(jsonMedia))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Briefing push HTTP ${res.code}")
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val headline = obj.optString("headline", "Briefing dispatched")
+                    val sent = obj.optInt("sent", 0)
+                    "$headline (push sent: $sent)"
+                }
+            }
+        }
+
     private fun parseVitals(obj: JSONObject): HostVitals {
         val host = obj.optJSONObject("host") ?: obj.optJSONObject("vitals") ?: JSONObject()
         val site = obj.optJSONObject("site") ?: JSONObject()

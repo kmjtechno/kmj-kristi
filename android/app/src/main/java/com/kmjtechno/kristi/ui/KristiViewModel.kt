@@ -10,6 +10,7 @@ import com.kmjtechno.kristi.data.KristiApiClient
 import com.kmjtechno.kristi.data.KristiUiState
 import com.kmjtechno.kristi.data.SessionPrefs
 import com.kmjtechno.kristi.voice.KristiVoiceEngine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,11 +63,40 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
         }
     )
 
+    private var lastKnownApprovalsCount = -1
+
     init {
         if (_state.value.hasSession) {
             refreshAll()
             refreshAutonomousStatus()
+            refreshRoutines()
             checkForUpdates(silent = true)
+            startProactiveWatcher()
+        }
+    }
+
+    private fun startProactiveWatcher() {
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000L)
+                if (!_state.value.hasSession) continue
+                val secret = prefs.getSessionSecret()
+                val url = _state.value.serverUrl
+                if (secret.isBlank()) continue
+                api.fetchApprovals(url, secret).onSuccess { list ->
+                    val prev = lastKnownApprovalsCount
+                    lastKnownApprovalsCount = list.size
+                    val alertToast = if (prev >= 0 && list.size > prev) {
+                        "Alert: ${list.size} Tier-C approval(s) waiting in Gate tab!"
+                    } else null
+                    _state.update {
+                        it.copy(
+                            approvals = list,
+                            toastMessage = alertToast ?: it.toastMessage
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -75,8 +105,88 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
         if (index == 1 || index == 2 || index == 3) {
             refreshAll()
             if (index == 1) refreshAutonomousStatus()
+            if (index == 3) refreshRoutines()
         } else if (index == 4) {
             checkForUpdates(silent = true)
+        }
+    }
+
+    fun refreshRoutines() {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank()) return
+        viewModelScope.launch {
+            api.fetchRoutines(url, secret).onSuccess { list ->
+                _state.update { it.copy(routines = list) }
+            }
+        }
+    }
+
+    fun toggleRoutine(id: String, enabled: Boolean) {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank()) return
+        viewModelScope.launch {
+            api.toggleRoutine(url, secret, id, enabled).onSuccess {
+                _state.update {
+                    it.copy(
+                        routines = it.routines.map { r -> if (r.id == id) r.copy(enabled = enabled) else r },
+                        toastMessage = if (enabled) "Routine enabled" else "Routine paused"
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(toastMessage = "Routine error: ${err.message}") }
+            }
+        }
+    }
+
+    fun runDreamConsolidation() {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank() || _state.value.isRunningDream) return
+        viewModelScope.launch {
+            _state.update { it.copy(isRunningDream = true) }
+            api.runDreamConsolidation(url, secret).onSuccess { msg ->
+                _state.update {
+                    it.copy(
+                        isRunningDream = false,
+                        lastDreamSummary = msg,
+                        toastMessage = msg
+                    )
+                }
+                refreshAll()
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isRunningDream = false,
+                        toastMessage = "Dream failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun pushLiveBriefing() {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank() || _state.value.isPushingBriefing) return
+        viewModelScope.launch {
+            _state.update { it.copy(isPushingBriefing = true) }
+            api.pushLiveBriefing(url, secret).onSuccess { msg ->
+                _state.update {
+                    it.copy(
+                        isPushingBriefing = false,
+                        toastMessage = "Briefing pushed: $msg"
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isPushingBriefing = false,
+                        toastMessage = "Briefing push failed: ${err.message}"
+                    )
+                }
+            }
         }
     }
 
@@ -248,11 +358,14 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 messages = it.messages + userMsg,
                 isThinking = true,
+                liveStepLabel = "Connecting to Kristi live stream...",
                 voiceStatus = "Kristi soch rahi hai..."
             )
         }
         viewModelScope.launch {
-            val res = api.sendChat(url, token, text, fromVoice, _state.value.messages)
+            val res = api.sendChatStream(url, token, text, fromVoice, _state.value.messages) { stepLabel ->
+                _state.update { it.copy(liveStepLabel = stepLabel, voiceStatus = stepLabel) }
+            }
             res.onSuccess { (reply, spoken) ->
                 val aiMsg = ChatMessage(
                     id = UUID.randomUUID().toString(),
@@ -264,6 +377,7 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         messages = it.messages + aiMsg,
                         isThinking = false,
+                        liveStepLabel = "",
                         voiceStatus = "Reply received"
                     )
                 }
@@ -280,6 +394,7 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         messages = it.messages + errMsg,
                         isThinking = false,
+                        liveStepLabel = "",
                         voiceStatus = "Error: ${err.message}"
                     )
                 }

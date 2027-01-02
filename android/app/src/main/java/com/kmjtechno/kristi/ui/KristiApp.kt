@@ -509,7 +509,11 @@ private fun VoiceChatTab(
                         modifier = Modifier.padding(8.dp)
                     ) {
                         CircularProgressIndicator(color = KmjRed, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        Text("Kristi is thinking...", color = KmjMute, fontSize = 12.sp)
+                        Text(
+                            text = state.liveStepLabel.ifBlank { "Kristi is thinking..." },
+                            color = KmjMuteLight,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -976,6 +980,75 @@ private fun BrainAutomationTab(state: KristiUiState, vm: KristiViewModel) {
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SectionCard(title = "JARVIS BRAIN SUPER-CONTROLS (v8.1)") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.runDreamConsolidation() },
+                        enabled = !state.isRunningDream,
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (state.isRunningDream) "Dreaming..." else "Run Dream",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { vm.pushLiveBriefing() },
+                        enabled = !state.isPushingBriefing,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (state.isPushingBriefing) "Pushing..." else "Push Briefing",
+                            color = KmjInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (state.lastDreamSummary.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(state.lastDreamSummary, color = KmjGreen, fontSize = 11.5.sp)
+                }
+            }
+        }
+
+        if (state.routines.isNotEmpty()) {
+            item {
+                Text(
+                    text = "LIVE AUTONOMOUS ROUTINES (${state.routines.size})",
+                    color = KmjMuteLight,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+            }
+            items(state.routines.take(15), key = { it.id }) { rt ->
+                SectionCard(title = rt.name) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${rt.action} · every ${rt.intervalMin}m", color = KmjMuteLight, fontSize = 11.5.sp)
+                            Text("Runs: ${rt.runCount}", color = KmjMute, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = rt.enabled,
+                            onCheckedChange = { vm.toggleRoutine(rt.id, it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = KmjRed)
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             SectionCard(title = "ADD FOUNDER RULE TO KRISTI BRAIN") {
                 OutlinedTextField(

@@ -3120,6 +3120,10 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           sendJson(res, 200, { points: telemetry ? telemetry.recent(120) : [] })
           return
         }
+        if (req.method === 'GET' && url.pathname === '/api/routines') {
+          sendJson(res, 200, { ok: true, routines: routines ? routines.list(30) : [] })
+          return
+        }
         if (req.method === 'POST' && url.pathname === '/api/routines/add') {
           if (!routines) throw Error('ROUTINES_DISABLED')
           const body = await readJson(req)
@@ -3383,6 +3387,92 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
           }
           sendJson(res, 200, { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === '/api/chat/stream') {
+          const body = await readJson(req)
+          dream?.recordEvent('chat_stream', { text: String(body.text || '').slice(0, 140) }, 'owner')
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'Connection': 'keep-alive',
+            'X-Accel-Buffering': 'no',
+          })
+          const emit = (eventName, payload) => {
+            if (!res.writableEnded) {
+              res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`)
+            }
+          }
+          try {
+            emit('status', { phase: 'routing', label: 'Analyzing command & live tools...' })
+            const remote = currentRemote()
+            const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview }
+            const instant = await tryJarvisInstantAction(body.text, kristiDeps)
+            if (instant) {
+              emit('step', { phase: 'instant', label: `Executed instant command: ${instant.route}` })
+              emit('done', { mode: 'instant', route: instant.route, reply: instant.reply, spokenReply: buildSpokenReply(instant.reply, instant.route) })
+              res.end()
+              return
+            }
+            const routed = routeOwnerMessage(body.text, { queue, remote, memory, gate, registry, heartbeat })
+            if (!routed.llmRequired) {
+              emit('step', { phase: 'deterministic', label: `Resolved locally: ${routed.route}` })
+              emit('done', { mode: 'deterministic', route: routed.route, reply: routed.text, spokenReply: buildSpokenReply(routed.text, routed.route) })
+              res.end()
+              return
+            }
+            emit('status', {
+              phase: 'planning',
+              label: body.multiStep ? 'Running multi-step ReAct loop...' : 'Consulting ModelFabric & Kristi Brain...',
+            })
+            const t0 = Date.now()
+            const planned = body.multiStep
+              ? await runReActAgentLoop({
+                  query: routed.query,
+                  memories: routed.memories,
+                  tools: routed.tools,
+                  frozenMemory: dream ? dream.frozenPromptSection() : '',
+                  history: Array.isArray(body.history) ? body.history.slice(-4) : [],
+                  answerFn,
+                  executeTool: (name, args) => {
+                    emit('step', { phase: 'tool', label: `Running tool: ${name}` })
+                    return executeTierATool(name, args, kristiDeps)
+                  },
+                  gate,
+                  journal: workflowJournal,
+                  runId: body.runId ? String(body.runId).slice(0, 64) : null,
+                  context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+                })
+              : await planWithModelFabric({
+                  query: routed.query,
+                  memories: routed.memories,
+                  tools: routed.tools,
+                  frozenMemory: dream ? dream.frozenPromptSection() : '',
+                  history: Array.isArray(body.history) ? body.history.slice(-4) : [],
+                  answerFn,
+                  gate,
+                  fromVoice: Boolean(body.fromVoice),
+                  context: { remote, jobs: queue.list(), approvals: gate ? gate.listPending() : [] },
+                })
+            dream?.recordGenAiSpan?.({
+              operation: body.multiStep ? 'react_loop_stream' : 'chat_stream',
+              provider: 'modelfabric',
+              model: 'modelfabric-auto',
+              inputTokens: Math.ceil(String(routed.query || '').length / 4),
+              outputTokens: Math.ceil(String(planned?.reply || '').length / 4),
+              latencyMs: Date.now() - t0,
+              status: planned?.status === 'LOCAL_FALLBACK' ? 'fallback' : 'ok',
+            })
+            if (!body.multiStep && planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
+              emit('step', { phase: 'tool', label: `Running live tool: ${planned.tool.name}` })
+              const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
+              if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
+            }
+            emit('done', { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })
+          } catch (streamErr) {
+            emit('error', { error: streamErr?.message || 'STREAM_FAILED' })
+          }
+          if (!res.writableEnded) res.end()
           return
         }
         if (req.method === 'GET' && url.pathname === '/api/autonomous/status') {

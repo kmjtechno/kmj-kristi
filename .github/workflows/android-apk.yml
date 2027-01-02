@@ -63,7 +63,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v8.0.0)
+      - name: Build Native Android APK (v8.1.0)
         working-directory: android
         run: gradle assembleDebug --no-daemon --stacktrace
 
@@ -75,18 +75,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 800,
-            "versionName": "8.0.0",
+            "versionCode": 810,
+            "versionName": "8.1.0",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v8.0.0: HD 1080px official locked KMJ TECHNO splash & launcher icon (zero pixelation), 24x7 Autonomous CodeBridge Control Card (1-tap tick, circuit breaker, audit ledger), and 8-Repo Dev Mission Launcher."
+            "releaseNotes": "v8.1.0: Super-Intelligent Jarvis Mobile Command — Live SSE streaming execution steps, Brain Super-Controls (1-tap Dream Consolidation, Push Briefing, Live Routines toggle), proactive 30s approval watcher, and HD 1080px KMJ splash icon."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v8.0.0
+          name: Kristi-AI-Native-Android-v8.1.0
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
