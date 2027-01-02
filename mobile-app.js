@@ -600,7 +600,15 @@ small.sub{color:var(--mute);display:block;font-size:12px;margin-top:2px;word-bre
     </div>
 
     <div class="card hidden" data-csub="dev">
-      <h2>24x7 Autonomous Dev Engine <span class="badge">v4.0</span></h2>
+      <h2>24x7 Autonomous Dev Engine <span id="autoBadge" class="badge">v8.0</span></h2>
+      <div class="row" style="margin-bottom:10px;align-items:center">
+        <div><strong id="autoStatusLine">24x7 CodeBridge Worker: Syncing...</strong><small class="sub" id="autoLedgerLine">Checking circuit breaker &amp; hash-chained audit ledger</small></div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button class="btn-ok" id="actAutoTick" type="button" style="padding:6px 10px;font-size:12px">⚡ Run 24x7 Tick</button>
+          <button class="btn-chip" id="actAutoRefresh" type="button" style="padding:6px 9px;font-size:11px">Refresh</button>
+        </div>
+      </div>
+      <div id="autoAuditList" style="margin-bottom:10px"></div>
       <form id="devPlanForm" class="stack">
         <select id="devRepoSel" style="background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit">
           <option value="kmj-main-platform">kmj-main-platform (PHP / Nginx / Postgres)</option>
@@ -1457,6 +1465,37 @@ if (msBtn) msBtn.onclick = () => {
 };
 document.getElementById('hudSupremeBtn')?.addEventListener('click', triggerSupremeCycle);
 document.getElementById('actSupreme')?.addEventListener('click', triggerSupremeCycle);
+async function refreshAutonomousStatus() {
+  const stEl = document.getElementById('autoStatusLine');
+  const lgEl = document.getElementById('autoLedgerLine');
+  const bdEl = document.getElementById('autoBadge');
+  const listEl = document.getElementById('autoAuditList');
+  if (!stEl) return;
+  try {
+    const r = await api('/api/autonomous/status');
+    const en = Boolean(r && r.enabled);
+    const br = r?.breaker?.state || (en ? 'CLOSED' : 'OFF');
+    const lg = r?.ledgerIntegrity;
+    if (bdEl) bdEl.textContent = en ? ('24x7 ' + br) : 'OFF';
+    stEl.textContent = en ? ('24x7 CodeBridge Worker: ACTIVE (' + br + ')') : '24x7 CodeBridge Worker: Disabled';
+    if (lgEl) lgEl.textContent = lg ? ('Audit Ledger: ' + (lg.valid ? 'VALID' : 'TAMPERED') + ' (' + (lg.total || 0) + ' entries)') : 'No ledger entries yet';
+    if (listEl) {
+      const rows = Array.isArray(r?.recentAudit) ? r.recentAudit.slice(0, 5) : [];
+      listEl.innerHTML = rows.map(a => '<div class="row"><div><strong>' + esc(a.project || 'fleet') + ' · ' + esc(a.event || '') + '</strong><small class="sub">' + new Date(a.ts_ms || Date.now()).toLocaleTimeString() + '</small></div></div>').join('') || '';
+    }
+  } catch {}
+}
+document.getElementById('actAutoRefresh')?.addEventListener('click', refreshAutonomousStatus);
+document.getElementById('actAutoTick')?.addEventListener('click', async () => {
+  showToast('Running 24x7 CodeBridge autonomous cycle...');
+  try {
+    const r = await api('/api/autonomous/tick', {});
+    const t = r?.tick || {};
+    showToast('24x7 Cycle: ' + (t.status || 'OK') + (t.project ? ' (' + t.project + ')' : ''));
+    refreshAutonomousStatus();
+  } catch (e) { showToast(e.message, true); }
+});
+setTimeout(refreshAutonomousStatus, 1200);
 document.getElementById('hudEcoBtn')?.addEventListener('click', async () => {
   showToast('Scanning all 8 KMJ ecosystem projects...');
   try {

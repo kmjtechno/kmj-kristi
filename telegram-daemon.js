@@ -361,8 +361,27 @@ if (import.meta.main) {
     })
   }
 
+  // Dedicated 24x7 Hyperspeed Autonomous CodeBridge Loop (default 90s, non-overlapping, circuit-breaker guarded).
+  const autonomousIntervalMs = Math.max(30000, Number(process.env.KRISTI_AUTONOMOUS_INTERVAL_MS || 90000))
+  let autonomousRunning = false
+  const autonomousTimer = autonomousWorker ? setInterval(async () => {
+    if (autonomousRunning || stopping) return
+    autonomousRunning = true
+    try {
+      const fleetOverview = await fetchFleetOverview()
+      const res = await autonomousWorker.runOnce({ fleetOverview })
+      if (res && res.status && res.status !== 'IDLE_NO_QUEUED_LANES') {
+        dream.recordEvent('autonomous_cycle', { status: res.status, project: res.project || null, taskId: res.taskId || null }, 'autonomous')
+      }
+    } catch {
+      // Circuit breaker & ledger record failures safely inside runOnce
+    } finally {
+      autonomousRunning = false
+    }
+  }, autonomousIntervalMs) : null
+
   let stopping = false
-  const stop = () => { stopping = true; clearInterval(workerTimer); clearInterval(watchdogTimer); clearInterval(dreamTimer); server?.close(); feed?.close() }
+  const stop = () => { stopping = true; clearInterval(workerTimer); clearInterval(watchdogTimer); clearInterval(dreamTimer); if (autonomousTimer) clearInterval(autonomousTimer); server?.close(); feed?.close() }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 

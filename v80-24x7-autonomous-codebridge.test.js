@@ -405,5 +405,37 @@ test('v8.0 mcp-oauth: PKCE S256, single-flight rotating refresh_token persistenc
   }
 })
 
+test('v8.0 autonomous-worker: fair multi-project round-robin rotates across all queued KMJ repos', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { AutonomousCodeBridgeWorker } = await import('./autonomous-worker.js')
+  const db = new DatabaseSync(':memory:')
+  try {
+    const claimedProjects = []
+    const worker = new AutonomousCodeBridgeWorker({
+      db,
+      mcpBridge: async (tool, args) => {
+        if (tool === 'autopilot_claim') {
+          claimedProjects.push(args.project)
+          return { task: { id: `t-${claimedProjects.length}` }, leaseToken: '00000000-0000-0000-0000-000000000001' }
+        }
+        return { ok: true }
+      },
+    })
+    const fleet = {
+      lanes: [
+        { device: 'kmj-elite-main-platform', project: 'kmj-main-platform', operational: true, taskCounts: { queued: 166 }, availableSlots: 16 },
+        { device: 'kmj-codebridge-elite', project: 'kmj-codebridge', operational: true, taskCounts: { queued: 90 }, availableSlots: 16 },
+        { device: 'kmj-kmj-omnidesk-desktop-5fvjmet', project: 'kmj-omnidesk', operational: true, taskCounts: { queued: 30 }, availableSlots: 16 },
+      ],
+    }
+    await worker.runOnce({ fleetOverview: fleet, now: 1000 })
+    await worker.runOnce({ fleetOverview: fleet, now: 2000 })
+    await worker.runOnce({ fleetOverview: fleet, now: 3000 })
+    assert.deepEqual(claimedProjects, ['kmj-main-platform', 'kmj-codebridge', 'kmj-omnidesk'])
+  } finally {
+    db.close()
+  }
+})
+
 
 

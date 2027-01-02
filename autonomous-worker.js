@@ -428,6 +428,15 @@ export class AutonomousCodeBridgeWorker {
     this.retiredDevices = new Set(retiredDevices.map(d => String(d).toLowerCase()))
     this.breaker = circuitBreaker || new RalphCircuitBreaker()
     this.ledger = new HashChainedAuditLedger(db)
+    this.lastLaneWorkedMs = new Map()
+    try {
+      const recent = this.db.prepare(
+        "SELECT project, MAX(ts_ms) AS last_ts FROM autonomous_audit_ledger WHERE event = 'task_claimed' GROUP BY project"
+      ).all()
+      for (const r of recent) {
+        if (r?.project) this.lastLaneWorkedMs.set(String(r.project), Number(r.last_ts) || 0)
+      }
+    } catch {}
   }
 
   pickNextLane(fleetOverview, targetProject = null) {
@@ -441,7 +450,19 @@ export class AutonomousCodeBridgeWorker {
       const slots = Number(l.availableSlots ?? l.slots ?? 1)
       return queued > 0 && slots > 0
     })
-    eligible.sort((a, b) => getQueued(b) - getQueued(a))
+    // Fair multi-project round-robin: least-recently-worked lane first, tie-broken by highest queued count.
+    eligible.sort((a, b) => {
+      const lastA = Math.max(
+        this.lastLaneWorkedMs.get(`${a.device}:${a.project}`) || 0,
+        this.lastLaneWorkedMs.get(String(a.project)) || 0,
+      )
+      const lastB = Math.max(
+        this.lastLaneWorkedMs.get(`${b.device}:${b.project}`) || 0,
+        this.lastLaneWorkedMs.get(String(b.project)) || 0,
+      )
+      if (lastA !== lastB) return lastA - lastB
+      return getQueued(b) - getQueued(a)
+    })
     return eligible[0] || null
   }
 
@@ -478,6 +499,8 @@ export class AutonomousCodeBridgeWorker {
       return { status: 'NO_DEPENDENCY_READY_TASK', device: lane.device, project: lane.project }
     }
 
+    this.lastLaneWorkedMs.set(`${lane.device}:${lane.project}`, now)
+    this.lastLaneWorkedMs.set(String(lane.project), now)
     this.ledger.append({
       event: 'task_claimed',
       project: lane.project,
