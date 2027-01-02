@@ -1,0 +1,219 @@
+// Kristi AI v8.0 24x7 Autonomous CodeBridge Engine Verification Suite (Zero npm dependencies).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  CODEBRIDGE_MCP_ALLOWLIST,
+  isAllowedCodeBridgeTool,
+  bridge,
+  redactSecrets,
+  truncateBoundedOutput,
+} from './adapters.js'
+import {
+  KMJ_REPO_FLEET,
+  CodingStuckDetector,
+  CiSelfHealLoop,
+} from './dev-orchestrator.js'
+import { executeApprovedAction } from './action-executor.js'
+import {
+  evaluateDualConditionExit,
+  checkRuleOfTwo,
+  RalphCircuitBreaker,
+  HashChainedAuditLedger,
+  AutonomousCodeBridgeWorker,
+} from './autonomous-worker.js'
+import { SupremeOrchestrator } from './supreme-orchestrator.js'
+
+test('v8.0 adapters: expanded allowlist, persistent MCP session reuse, DLP redaction, and 8k truncation', async () => {
+  assert.equal(isAllowedCodeBridgeTool('autopilot_claim'), true)
+  assert.equal(isAllowedCodeBridgeTool('write_files_atomic'), true)
+  assert.equal(isAllowedCodeBridgeTool('github_create_pull_request'), true)
+  assert.equal(isAllowedCodeBridgeTool('worktree_lane_cleanup'), true)
+  assert.equal(isAllowedCodeBridgeTool('arbitrary_shell_exec'), false)
+  assert.ok(CODEBRIDGE_MCP_ALLOWLIST.B.includes('autopilot_complete'))
+
+  const leaked = 'token ghp_1234567890abcdefghij123456 and Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'
+  const clean = redactSecrets(leaked)
+  assert.equal(clean.includes('ghp_123456'), false)
+  assert.equal(clean.includes('eyJhbGci'), false)
+  assert.match(clean, /\[REDACTED\]/)
+
+  const big = 'A'.repeat(12000)
+  const bounded = truncateBoundedOutput(big, 8000)
+  assert.ok(bounded.length < 9000)
+  assert.match(bounded, /truncated/i)
+
+  let initCalls = 0
+  let toolCalls = 0
+  const fakeFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body)
+    if (body.method === 'initialize') {
+      initCalls++
+      const resBody = JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-11-25' } })
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json', 'mcp-session-id': 'sess-v8-1' }),
+        body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(resBody)); c.close() } }),
+      }
+    }
+    if (body.method === 'notifications/initialized') {
+      return { ok: true, status: 202, headers: new Headers(), body: { cancel: async () => {} } }
+    }
+    toolCalls++
+    const resBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: body.id,
+      result: { structuredContent: { ok: true, tool: body.params.name } },
+    })
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(resBody)); c.close() } }),
+    }
+  }
+
+  const call = bridge('test-token-v8', fakeFetch)
+  const r1 = await call('fleet_overview', {})
+  const r2 = await call('autopilot_status', { device: 'd1', project: 'p1' })
+  assert.equal(r1.ok, true)
+  assert.equal(r2.ok, true)
+  assert.equal(initCalls, 1)
+  assert.equal(toolCalls, 2)
+})
+
+test('v8.0 dev-orchestrator: 8-repo fleet bridge enabled, 5-pattern CodingStuckDetector, and live CiSelfHealLoop triage', async () => {
+  assert.equal(KMJ_REPO_FLEET.length, 8)
+  assert.equal(KMJ_REPO_FLEET.every(r => r.githubBridge === true && r.autonomousCapable === true), true)
+
+  const d = new CodingStuckDetector()
+  // Default maxConsecutiveReads is 6 (no longer triggers on 3 reads)
+  for (let i = 0; i < 5; i++) {
+    assert.equal(d.record({ tool: 'read_file', args: { p: `f${i}` }, kind: 'read' }).stuck, false)
+  }
+  // 3 repeating errors trigger REPEATED_ACTION_ERROR
+  const dErr = new CodingStuckDetector()
+  assert.equal(dErr.record({ tool: 'run_quality_gate', error: 'ENOENT' }).stuck, false)
+  assert.equal(dErr.record({ tool: 'run_quality_gate', error: 'ENOENT' }).stuck, false)
+  assert.equal(dErr.record({ tool: 'run_quality_gate', error: 'ENOENT' }).reason, 'REPEATED_ACTION_ERROR')
+
+  // 3 consecutive monologues trigger AGENT_MONOLOGUE_LOOP
+  const dMono = new CodingStuckDetector()
+  assert.equal(dMono.record({ tool: 'think', kind: 'monologue', outcome: 'a' }).stuck, false)
+  assert.equal(dMono.record({ tool: 'think', kind: 'monologue', outcome: 'b' }).stuck, false)
+  assert.equal(dMono.record({ tool: 'think', kind: 'monologue', outcome: 'c' }).reason, 'AGENT_MONOLOGUE_LOOP')
+
+  // Context overflow guard
+  assert.equal(dMono.record({ tool: 'read_file', contextTokens: 150000 }).reason, 'CONTEXT_OVERFLOW_GUARD')
+
+  const db = new DatabaseSync(':memory:')
+  const healer = new CiSelfHealLoop(db)
+  const triaged = await healer.triageAndPlanRepair({
+    mcpBridge: async () => ({ excerpt: 'FAIL test with token ghp_1234567890abcdefghij123456' }),
+    repo: 'kmjtechno/kmj-kristi',
+    prNumber: 12,
+    headSha: 'a'.repeat(40),
+    jobId: 999,
+  })
+  assert.equal(triaged.decision.action, 'DISPATCH_WORKTREE_REPAIR')
+  assert.equal(triaged.logExcerpt.includes('ghp_123456'), false)
+  db.close()
+})
+
+test('v8.0 action-executor: pre-merge CI green verification, 409 conflict handling, and full worktree_fix pipeline', async () => {
+  const redMerge = await executeApprovedAction({
+    action: 'pr.merge',
+    target: 'kmjtechno/kmj-kristi',
+    payload: { repository: 'kmjtechno/kmj-kristi', number: 5, expectedHeadSha: 'b'.repeat(40), verifyCi: true },
+  }, {
+    mcpBridge: async tool => tool === 'github_pull_request_ci'
+      ? { checkRuns: [{ status: 'completed', conclusion: 'failure' }] }
+      : { merged: true },
+  })
+  assert.equal(redMerge.executed, false)
+  assert.equal(redMerge.status, 'PR_CI_NOT_GREEN')
+
+  const conflictMerge = await executeApprovedAction({
+    action: 'pr.merge',
+    target: 'kmjtechno/kmj-kristi',
+    payload: { repository: 'kmjtechno/kmj-kristi', number: 5, expectedHeadSha: 'b'.repeat(40), verifyCi: true },
+  }, {
+    mcpBridge: async tool => {
+      if (tool === 'github_pull_request_ci') return { checkRuns: [{ status: 'completed', conclusion: 'success' }] }
+      throw Object.assign(Error('409 Conflict: head SHA mismatch'), { status: 409 })
+    },
+  })
+  assert.equal(conflictMerge.executed, false)
+  assert.equal(conflictMerge.status, 'PR_MERGE_CONFLICT_RETRY')
+  assert.equal(conflictMerge.retryable, true)
+
+  const seenTools = []
+  const wtRes = await executeApprovedAction({
+    action: 'code.worktree_fix',
+    target: 'kmj-kristi',
+    payload: {
+      laneId: 'fix-v8',
+      expectedHead: 'c'.repeat(40),
+      changes: [{ path: 'README.md', content: '# ok\n', expectedHash: 'd'.repeat(64) }],
+      gate: 'check_core',
+    },
+  }, {
+    mcpBridge: async tool => { seenTools.push(tool); return { ok: true } },
+  })
+  assert.equal(wtRes.executed, true)
+  assert.deepEqual(seenTools, ['worktree_lane_prepare', 'write_files_atomic', 'run_quality_gate'])
+})
+
+test('v8.0 autonomous-worker + supreme-orchestrator: Ralph exit, Rule-of-Two, CircuitBreaker, AuditLedger, and 24x7 fleet tick', async () => {
+  assert.equal(evaluateDualConditionExit({ completionIndicators: 2, exitSignal: true, testExitCode: 0 }).done, true)
+  assert.equal(evaluateDualConditionExit({ completionIndicators: 2, exitSignal: true, deletedFiles: ['app.test.js'] }).action, 'BLOCK_TEST_TAMPERING')
+  assert.equal(evaluateDualConditionExit({ blockedSpecContradiction: true }).action, 'ABORT_SPEC_CONTRADICTION')
+
+  assert.equal(checkRuleOfTwo({ untrustedInput: true, sensitiveData: true, externalStateChange: false }).allowed, true)
+  assert.equal(checkRuleOfTwo({ untrustedInput: true, sensitiveData: true, externalStateChange: true }).allowed, false)
+
+  const cb = new RalphCircuitBreaker({ cooldownMs: 60000, noProgressThreshold: 2 })
+  assert.equal(cb.canRun(1000).allowed, true)
+  cb.record({ progressed: false, now: 1000 })
+  const trip = cb.record({ progressed: false, now: 2000 })
+  assert.equal(trip.state, 'OPEN')
+  assert.equal(cb.canRun(10000).allowed, false)
+  assert.equal(cb.canRun(70000).state, 'HALF_OPEN')
+
+  const db = new DatabaseSync(':memory:')
+  const ledger = new HashChainedAuditLedger(db)
+  ledger.append({ event: 'boot', project: 'kmj-kristi', detail: { key: 'ghp_1234567890abcdefghij123456' }, now: 1000 })
+  ledger.append({ event: 'tick', project: 'kmj-kristi', detail: { ok: true }, now: 2000 })
+  assert.equal(ledger.verifyIntegrity().valid, true)
+  assert.equal(ledger.tail(5).some(r => r.detail_json.includes('ghp_123456')), false)
+
+  const workerCalls = []
+  const worker = new AutonomousCodeBridgeWorker({
+    db,
+    mcpBridge: async (tool, args) => {
+      workerCalls.push({ tool, args })
+      if (tool === 'autopilot_claim') return { task: { id: 't-100' }, leaseToken: '00000000-0000-0000-0000-000000000001' }
+      return { ok: true }
+    },
+  })
+
+  const sup = new SupremeOrchestrator(db)
+  const blockedD = sup.recordBlockedTierD('secrets.rotate', 'kmj-elite', 'Owner CLI required', 3000)
+  assert.equal(blockedD.tier, 'D')
+
+  const cycle = await sup.runCycle({
+    fleetOverview: {
+      totalAuthorizedProjects: 1,
+      ready: 1,
+      lanes: [{ device: 'kmj-elite-main-platform', project: 'kmj-main-platform', operational: true, queued: 10, availableSlots: 4 }],
+    },
+    autonomousWorker: worker,
+    now: 5000,
+  })
+  assert.equal(cycle.autonomousTick.status, 'COMPLETED')
+  assert.equal(cycle.autonomousTick.project, 'kmj-main-platform')
+  assert.equal(workerCalls.some(c => c.tool === 'autopilot_complete'), true)
+  assert.equal(worker.ledger.verifyIntegrity().valid, true)
+  db.close()
+})

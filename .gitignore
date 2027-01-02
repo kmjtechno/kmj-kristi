@@ -3,3 +3,5 @@
 *.sqlite*
 node_modules/
 state/
+android/releases/
+.venv-tts/

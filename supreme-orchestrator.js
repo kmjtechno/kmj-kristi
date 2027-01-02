@@ -1,5 +1,5 @@
-// Kristi AI v4.5 Supreme Ecosystem Orchestrator (Human-on-the-Loop L3/L4, Zero npm dependencies).
-// Runs bounded Tier-A/B autonomous observation & self-healing across the KMJ ecosystem,
+// Kristi AI v8.0 Supreme Ecosystem Orchestrator (Human-on-the-Loop L3/L4, Zero npm dependencies).
+// Runs bounded Tier-A/B autonomous observation, self-healing & CodeBridge fleet autopilot ticks,
 // and surfaces exception-only Tier-C decision cards to the owner so manual effort stays minimal.
 import { createHash } from 'node:crypto'
 
@@ -7,8 +7,8 @@ export const SUPREME_AUTONOMY_POLICY = Object.freeze({
   mode: 'HUMAN_ON_THE_LOOP_L3_L4',
   tiers: Object.freeze({
     A: { label: 'Auto-Observe', ownerAction: 'none', examples: ['ecosystem.scan', 'host.vitals', 'ssl.health', 'fleet.overview', 'ci.watch'] },
-    B: { label: 'Bounded Auto-Heal', ownerAction: 'post-audit-only', examples: ['approval.prune_expired', 'queue.auto_retry_blocked', 'growth.daily_audit', 'dream.consolidate'] },
-    C: { label: '1-Tap Owner Decision', ownerAction: '1-tap-hmac-approve', examples: ['pr.merge', 'service.restart', 'prod.activate', 'mail.send_kristi'] },
+    B: { label: 'Bounded Auto-Heal', ownerAction: 'post-audit-only', examples: ['approval.prune_expired', 'queue.auto_retry_blocked', 'fleet.autonomous_tick', 'growth.daily_audit', 'dream.consolidate'] },
+    C: { label: '1-Tap Owner Decision', ownerAction: '1-tap-hmac-approve', examples: ['pr.merge', 'service.restart', 'prod.activate', 'mail.send_kristi', 'worktree_lane_cleanup'] },
     D: { label: 'Hard-Locked Owner CLI', ownerAction: 'explicit-owner-cli', examples: ['billing.mutate', 'secrets.rotate', 'root.shell', 'data.delete'] },
   }),
   invariants: Object.freeze([
@@ -49,7 +49,7 @@ export class SupremeOrchestrator {
       );
       CREATE TABLE IF NOT EXISTS supreme_actions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        tier TEXT NOT NULL CHECK(tier IN ('A','B','C')),
+        tier TEXT NOT NULL CHECK(tier IN ('A','B','C','D')),
         action TEXT NOT NULL,
         target TEXT NOT NULL,
         outcome TEXT NOT NULL,
@@ -62,6 +62,14 @@ export class SupremeOrchestrator {
         demoted_ms INTEGER NOT NULL
       );
     `)
+  }
+
+  recordBlockedTierD(action, target, reason, now = Date.now()) {
+    const act = String(action ?? '').trim() || 'unknown.tier_d'
+    const tgt = String(target ?? 'ecosystem').trim()
+    const msg = String(reason ?? 'Hard-locked Tier-D owner-CLI action blocked.').slice(0, 260)
+    this._recordAction({ tier: 'D', action: act, target: tgt, outcome: 'blocked', detail: msg, now })
+    return { tier: 'D', action: act, target: tgt, outcome: 'blocked', reason: msg, ts: now }
   }
 
   recordBlastRadiusIncident(action, reason, now = Date.now()) {
@@ -112,6 +120,7 @@ export class SupremeOrchestrator {
     hostVitals = null,
     watchdog = null,
     ciHeal = null,
+    autonomousWorker = null,
     now = Date.now(),
   } = {}) {
     const autoHealed = []
@@ -182,6 +191,29 @@ export class SupremeOrchestrator {
           title: 'Mission Auto-Retry Circuit Breaker Open',
           detail: `${stuck.length} mission(s) still blocked after ${this.maxAutoRetriesPerHour} auto-retries/hr.`,
           recommendedAction: 'Review blocked mission logs in Kristi Control tab.',
+        })
+      }
+    }
+
+    // 3b. Tier-B Bounded 24x7 CodeBridge Fleet Autopilot Tick
+    let autonomousTick = null
+    if (autonomousWorker && typeof autonomousWorker.runOnce === 'function' && !this.isActionDemoted('fleet.autonomous_tick')) {
+      autonomousTick = await autonomousWorker.runOnce({ fleetOverview, now }).catch(err => ({
+        status: 'ERROR',
+        error: err?.message || 'AUTONOMOUS_TICK_ERROR',
+      }))
+      if (autonomousTick?.status === 'COMPLETED' || autonomousTick?.status === 'CHECKPOINTED') {
+        const detail = `CodeBridge autopilot ${autonomousTick.status.toLowerCase()} task ${autonomousTick.taskId} on ${autonomousTick.project}.`
+        autoHealed.push({ action: 'fleet.autonomous_tick', target: autonomousTick.project, count: 1, detail })
+        this._recordAction({ tier: 'B', action: 'fleet.autonomous_tick', target: autonomousTick.project, outcome: autonomousTick.status.toLowerCase(), detail, now })
+      } else if (autonomousTick?.status === 'BLOCKED_TEST_TAMPERING' || autonomousTick?.status === 'BLOCKED_RULE_OF_TWO' || autonomousTick?.status === 'CIRCUIT_OPEN') {
+        escalations.push({
+          key: hashKey(['autonomous_guard', autonomousTick.status, autonomousTick.project || 'fleet']),
+          severity: 'high',
+          tier: 'C',
+          title: `CodeBridge Worker Guard Triggered (${autonomousTick.status})`,
+          detail: `Project ${autonomousTick.project || 'fleet'} paused by safety guard.`,
+          recommendedAction: 'Inspect autonomous_audit_ledger before resuming.',
         })
       }
     }
@@ -333,6 +365,7 @@ export class SupremeOrchestrator {
       ecosystem: ecoSnap ? { healthyCount: ecoSnap.healthyCount, totalCount: ecoSnap.totalCount } : null,
       remote: remote || null,
       modelFabric,
+      autonomousTick,
       autoHealed,
       escalations,
       newlyNotifiable,
@@ -371,6 +404,9 @@ export class SupremeOrchestrator {
     }
     if (cycle.modelFabric) {
       lines.push(`• ModelFabric: ${cycle.modelFabric.readyModels} free model(s) ready${cycle.modelFabric.ok ? '' : ' (attention needed)'}`)
+    }
+    if (cycle.autonomousTick && cycle.autonomousTick.status !== 'IDLE_NO_QUEUED_LANES') {
+      lines.push(`• CodeBridge 24x7 Worker: ${cycle.autonomousTick.status}${cycle.autonomousTick.project ? ` (${cycle.autonomousTick.project})` : ''}`)
     }
     if (cycle.autoHealed?.length) {
       lines.push(`• Auto-Healed (0 manual effort): ${cycle.autoHealed.map(a => a.detail).join(' | ')}`)

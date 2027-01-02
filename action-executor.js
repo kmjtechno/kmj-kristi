@@ -1,4 +1,4 @@
-// Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v4.0.
+// Safe, Strictly Allowlisted Tier-C Post-Approval Action Executor for Kristi v8.0.
 // Zero external dependencies, zero shell execution; privileged host actions remain receipt-gated for the root supervisor.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -18,6 +18,7 @@ export const SAFE_LOCAL_ACTIONS = Object.freeze([
   'dev.plan_mission',
   'dev.orchestrate',
   'dev.ci_repair_check',
+  'dev.autonomous_cycle',
   'code.worktree_fix',
   'pr.merge',
   'factory.scaffold_preview',
@@ -28,6 +29,19 @@ export const HOST_SUPERVISOR_ACTIONS = Object.freeze([
   'service.restart',
   'prod.activate',
 ])
+
+function isCiPayloadGreen(ci) {
+  if (!ci || typeof ci !== 'object') return false
+  const checks = Array.isArray(ci.checkRuns)
+    ? ci.checkRuns
+    : (Array.isArray(ci.checks) ? ci.checks : (Array.isArray(ci.workflowRuns) ? ci.workflowRuns : null))
+  if (!checks || checks.length === 0) return Boolean(ci.allGreen || ci.green || ci.conclusion === 'success')
+  return checks.every(c => {
+    const status = String(c?.status ?? 'completed').toLowerCase()
+    const conclusion = String(c?.conclusion ?? '').toLowerCase()
+    return status === 'completed' && (conclusion === 'success' || conclusion === 'skipped' || conclusion === 'neutral')
+  })
+}
 
 export async function executeApprovedAction(approved, {
   queue = null,
@@ -43,11 +57,34 @@ export async function executeApprovedAction(approved, {
   growth = null,
   ciHealer = null,
   mcpBridge = null,
+  autonomousWorker = null,
   projectsDir = null,
   now = Date.now(),
 } = {}) {
   const action = String(approved?.action ?? '').trim()
   const target = String(approved?.target ?? 'ecosystem').trim()
+
+  if (action === 'dev.autonomous_cycle') {
+    if (!autonomousWorker || typeof autonomousWorker.runOnce !== 'function') {
+      return { executed: false, status: 'AUTONOMOUS_WORKER_UNAVAILABLE', detail: 'AutonomousCodeBridgeWorker is not attached.' }
+    }
+    let payload = approved?.payload ?? {}
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { payload = {} }
+    }
+    const tick = await autonomousWorker.runOnce({
+      fleetOverview: payload.fleetOverview || null,
+      targetProject: target !== 'ecosystem' ? target : null,
+      now,
+    })
+    dream?.recordEvent('dev_autonomous_cycle', { status: tick.status, project: tick.project || null, taskId: tick.taskId || null }, 'executor')
+    return {
+      executed: true,
+      status: 'EXECUTED',
+      detail: `Autonomous CodeBridge cycle completed (${tick.status}${tick.project ? ` on ${tick.project}` : ''}).`,
+      result: tick,
+    }
+  }
 
   if (action === 'dev.plan_mission' || action === 'dev.orchestrate') {
     const repo = findFleetRepo(target)
@@ -62,7 +99,7 @@ export async function executeApprovedAction(approved, {
         device: repo.device,
         project: repo.project || repo.id,
         key: payload.missionKey,
-        objective: payload.objective || `Kristi v5 mission for ${repo.repo}`,
+        objective: payload.objective || `Kristi v8 mission for ${repo.repo}`,
         acceptanceCriteria: Array.isArray(payload.acceptanceCriteria) ? payload.acceptanceCriteria : ['Quality gates pass'],
         definitionOfDone: payload.definitionOfDone || 'All tasks and gates green.',
         requirements: payload.requirements || { security: [], reliability: [], performance: [], documentation: [] },
@@ -95,8 +132,47 @@ export async function executeApprovedAction(approved, {
         expectedHead: payload.expectedHead,
         approveLocalGitCheckout: true,
       })
-      dream?.recordEvent('code_worktree_prepared', { repo: repo.repo, laneId: payload.laneId }, 'executor')
-      return { executed: true, status: 'EXECUTED', detail: `Isolated worktree lane ${payload.laneId} prepared for ${repo.repo}.`, result: wt }
+      const steps = { worktree: wt, write: null, gate: null, pr: null }
+      if (Array.isArray(payload.changes) && payload.changes.length > 0) {
+        steps.write = await mcpBridge('write_files_atomic', {
+          device: repo.device,
+          project: repo.project || repo.id,
+          changes: payload.changes,
+          ...(payload.leaseToken ? { leaseToken: payload.leaseToken } : {}),
+        })
+      }
+      if (payload.gate) {
+        steps.gate = await mcpBridge('run_quality_gate', {
+          device: repo.device,
+          project: repo.project || repo.id,
+          gate: payload.gate,
+          laneId: payload.laneId,
+          requestKey: payload.requestKey || `kristi-wt-${payload.laneId}-${now}`,
+        })
+      }
+      if (payload.pr && payload.pr.head && payload.pr.base && payload.pr.title) {
+        steps.pr = await mcpBridge('github_create_pull_request', {
+          repository: repo.repo,
+          title: payload.pr.title,
+          head: payload.pr.head,
+          base: payload.pr.base,
+          body: payload.pr.body || 'Autonomous Kristi v8 CodeBridge PR',
+          draft: payload.pr.draft !== false,
+        })
+      }
+      dream?.recordEvent('code_worktree_prepared', {
+        repo: repo.repo,
+        laneId: payload.laneId,
+        wrote: Boolean(steps.write),
+        gated: Boolean(steps.gate),
+        prOpened: Boolean(steps.pr),
+      }, 'executor')
+      return {
+        executed: true,
+        status: 'EXECUTED',
+        detail: `Isolated worktree lane ${payload.laneId} executed for ${repo.repo}${steps.gate ? ` (gate: ${payload.gate})` : ''}.`,
+        result: steps.write || steps.gate || steps.pr ? steps : wt,
+      }
     }
     return { executed: true, status: 'EXECUTED', detail: `Worktree fix plan queued for ${repo.repo} (attach CodeBridge + laneId/expectedHead for live checkout).`, result: repo }
   }
@@ -107,14 +183,41 @@ export async function executeApprovedAction(approved, {
       try { payload = JSON.parse(payload) } catch { payload = {} }
     }
     if (typeof mcpBridge === 'function' && payload.repository && payload.number && payload.expectedHeadSha) {
-      const merged = await mcpBridge('github_merge_pull_request', {
-        repository: payload.repository,
-        number: Number(payload.number),
-        expectedHeadSha: payload.expectedHeadSha,
-        method: payload.method || 'squash',
-      })
-      dream?.recordEvent('pr_merged', { repository: payload.repository, number: payload.number }, 'executor')
-      return { executed: true, status: 'EXECUTED', detail: `PR #${payload.number} merged in ${payload.repository} via CodeBridge.`, result: merged }
+      if (payload.verifyCi === true || payload.requireCiGreen === true) {
+        const ci = await mcpBridge('github_pull_request_ci', {
+          repository: payload.repository,
+          number: Number(payload.number),
+        })
+        if (!isCiPayloadGreen(ci)) {
+          return {
+            executed: false,
+            status: 'PR_CI_NOT_GREEN',
+            detail: `Refused to merge PR #${payload.number} in ${payload.repository}: required CI checks are not all green.`,
+            result: ci,
+          }
+        }
+      }
+      try {
+        const merged = await mcpBridge('github_merge_pull_request', {
+          repository: payload.repository,
+          number: Number(payload.number),
+          expectedHeadSha: payload.expectedHeadSha,
+          method: payload.method || 'squash',
+        })
+        dream?.recordEvent('pr_merged', { repository: payload.repository, number: payload.number }, 'executor')
+        return { executed: true, status: 'EXECUTED', detail: `PR #${payload.number} merged in ${payload.repository} via CodeBridge.`, result: merged }
+      } catch (err) {
+        const msg = String(err?.message || '')
+        const isConflict = err?.status === 409 || /409|conflict|head.*mismatch|sha/i.test(msg)
+        return {
+          executed: false,
+          status: isConflict ? 'PR_MERGE_CONFLICT_RETRY' : 'PR_MERGE_FAILED',
+          retryable: isConflict,
+          detail: isConflict
+            ? `PR #${payload.number} merge blocked by head SHA drift/conflict (409); re-verify CI before retrying.`
+            : `PR #${payload.number} merge failed: ${msg || 'unknown error'}`,
+        }
+      }
     }
     return { executed: false, status: 'PR_MERGE_ARGS_OR_BRIDGE_MISSING', detail: 'pr.merge requires CodeBridge plus repository, number, and expectedHeadSha.' }
   }
@@ -139,19 +242,39 @@ export async function executeApprovedAction(approved, {
     if (typeof payload === 'string') {
       try { payload = JSON.parse(payload) } catch { payload = {} }
     }
+    const repoSlug = payload.repo || target
+    if (typeof mcpBridge === 'function' && payload.fetchLogs === true && typeof ciHealer.triageAndPlanRepair === 'function') {
+      const triaged = await ciHealer.triageAndPlanRepair({
+        mcpBridge,
+        repo: repoSlug,
+        prNumber: payload.prNumber || 1,
+        headSha: payload.headSha || '0000000000000000000000000000000000000000',
+        jobId: payload.jobId || null,
+        conclusion: payload.conclusion || 'failure',
+        commitMessage: payload.commitMessage || '',
+        now,
+      })
+      dream?.recordEvent('dev_ci_repair', { repo: repoSlug, action: triaged.decision.action, attempts: triaged.decision.attempts, triaged: true }, 'executor')
+      return {
+        executed: true,
+        status: 'EXECUTED',
+        detail: `CI triage for ${repoSlug}: ${triaged.decision.action} (attempt ${triaged.decision.attempts}).`,
+        result: triaged,
+      }
+    }
     const decision = ciHealer.evaluate({
-      repo: payload.repo || target,
+      repo: repoSlug,
       prNumber: payload.prNumber || 1,
       headSha: payload.headSha || '0000000000000000000000000000000000000000',
       conclusion: payload.conclusion || 'failure',
       commitMessage: payload.commitMessage || '',
       now,
     })
-    dream?.recordEvent('dev_ci_repair', { repo: payload.repo || target, action: decision.action, attempts: decision.attempts }, 'executor')
+    dream?.recordEvent('dev_ci_repair', { repo: repoSlug, action: decision.action, attempts: decision.attempts }, 'executor')
     return {
       executed: true,
       status: 'EXECUTED',
-      detail: `CI check for ${payload.repo || target}: ${decision.action} (attempt ${decision.attempts}).`,
+      detail: `CI check for ${repoSlug}: ${decision.action} (attempt ${decision.attempts}).`,
       result: decision,
     }
   }

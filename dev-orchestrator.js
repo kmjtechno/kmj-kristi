@@ -1,16 +1,17 @@
-// Kristi AI v4.0 24x7 Multi-Repo Autonomous Dev Orchestrator (Zero npm dependencies).
-// Implements OWASP ASI01 Intent Capsules, OpenHands-style CodingStuckDetector, and bounded 3-attempt CI Self-Heal Loop.
+// Kristi AI v8.0 24x7 Multi-Repo Autonomous Dev Orchestrator (Zero npm dependencies).
+// Implements OWASP ASI01 Intent Capsules, OpenHands V1 5-Pattern CodingStuckDetector, and bounded 3-attempt CI Self-Heal Loop.
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { redactSecrets, truncateBoundedOutput } from './adapters.js'
 
 export const KMJ_REPO_FLEET = Object.freeze([
-  { id: 'kmj-main-platform', repo: 'kmjtechno/kmj-main-platform', device: 'kmj-elite-main-platform', host: 'KMJ-elite', stack: 'php-nginx-postgres', githubBridge: true },
-  { id: 'kmj-kristi', repo: 'kmjtechno/kmj-kristi', device: 'kmj-kristi-kmj-elite', host: 'KMJ-elite', stack: 'node24-sqlite-esm', githubBridge: false },
-  { id: 'kmj-codebridge', repo: 'kmjtechno/kmj-codebridge', device: 'kmj-codebridge-elite', host: 'KMJ-elite', stack: 'node-mcp-gateway', githubBridge: true },
-  { id: 'kmj-mail-engine', repo: 'kmjtechno/kmj-mail-engine', device: 'kmj-mail-engine-kmj-elite', host: 'KMJ-elite', stack: 'python-postfix-ci', githubBridge: true },
-  { id: 'kmj-cloudos', repo: 'kmjtechno/kmj-cloudos', device: 'kmj-elite-cloudos', host: 'KMJ-elite', stack: 'python-libvirt', githubBridge: false },
-  { id: 'kmj-omnidesk', repo: 'kmjtechno/kmj-omnidesk', device: 'kmj-kmj-omnidesk-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'rust-windows-msix', githubBridge: false },
-  { id: 'kmj-calibration-studio', repo: 'kmjtechno/kmj-calibration-studio', device: 'kmj-kmj-calibration-studio-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'cpp-qt-python', githubBridge: false },
-  { id: 'kmj-cinecore', repo: 'kmjtechno/kmj-cinecore', device: 'kmj-kmj-cinecore-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'cpp-qt-cinema', githubBridge: false },
+  { id: 'kmj-main-platform', repo: 'kmjtechno/kmj-main-platform', device: 'kmj-elite-main-platform', host: 'KMJ-elite', stack: 'php-nginx-postgres', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-kristi', repo: 'kmjtechno/kmj-kristi', device: 'kmj-kristi-kmj-elite', host: 'KMJ-elite', stack: 'node24-sqlite-esm', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-codebridge', repo: 'kmjtechno/kmj-codebridge', device: 'kmj-codebridge-elite', host: 'KMJ-elite', stack: 'node-mcp-gateway', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-mail-engine', repo: 'kmjtechno/kmj-mail-engine', device: 'kmj-mail-engine-kmj-elite', host: 'KMJ-elite', stack: 'python-postfix-ci', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-cloudos', repo: 'kmjtechno/kmj-cloudos', device: 'kmj-elite-cloudos', host: 'KMJ-elite', stack: 'python-libvirt', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-omnidesk', repo: 'kmjtechno/kmj-omnidesk', device: 'kmj-kmj-omnidesk-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'rust-windows-msix', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-calibration-studio', repo: 'kmjtechno/kmj-calibration-studio', device: 'kmj-kmj-calibration-studio-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'cpp-qt-python', githubBridge: true, autonomousCapable: true },
+  { id: 'kmj-cinecore', repo: 'kmjtechno/kmj-cinecore', device: 'kmj-kmj-cinecore-desktop-5fvjmet', host: 'desktop-5fvjmet', stack: 'cpp-qt-cinema', githubBridge: true, autonomousCapable: true },
 ])
 
 function canonical(value) {
@@ -76,30 +77,66 @@ export function verifyIntentCapsule(capsule, { secret, targetRepo = null, diffLi
   return { valid: true, reason: 'OK', payload: capsule.payload }
 }
 
-// OpenHands-inspired dual-profile CodingStuckDetector (20 steps, 4 repeats, 6-cycle ping-pong, read-only paralysis guard).
+// OpenHands V1 5-Pattern CodingStuckDetector:
+// 1) Repeating action-observation (4+), 2) Repeating action-error (3+), 3) Agent monologue (3+),
+// 4) Alternating ping-pong loop (6+), 5) Context overflow guard + bounded consecutive-read guard (default 6).
 export class CodingStuckDetector {
-  constructor({ maxSteps = 20, maxRepeats = 4, maxAlternating = 6, maxConsecutiveReads = 2 } = {}) {
+  constructor({
+    maxSteps = 20,
+    maxRepeats = 4,
+    maxErrorRepeats = 3,
+    maxMonologue = 3,
+    maxAlternating = 6,
+    maxConsecutiveReads = 6,
+    maxContextTokens = 120000,
+  } = {}) {
     this.maxSteps = maxSteps
     this.maxRepeats = maxRepeats
+    this.maxErrorRepeats = maxErrorRepeats
+    this.maxMonologue = maxMonologue
     this.maxAlternating = maxAlternating
     this.maxConsecutiveReads = maxConsecutiveReads
+    this.maxContextTokens = maxContextTokens
     this.steps = 0
     this.consecutiveReads = 0
+    this.consecutiveMonologue = 0
     this.seen = new Map()
+    this.seenErrors = new Map()
     this.history = []
   }
 
-  record({ tool, args = {}, outcome = '', kind = 'write' }) {
+  record({ tool, args = {}, outcome = '', kind = 'write', error = null, contextTokens = 0 }) {
     this.steps++
     if (this.steps > this.maxSteps) return { stuck: true, reason: 'MAX_CODING_STEPS_EXCEEDED' }
+    if (Number(contextTokens) > this.maxContextTokens) {
+      return { stuck: true, reason: 'CONTEXT_OVERFLOW_GUARD' }
+    }
+
+    if (kind === 'monologue') {
+      this.consecutiveMonologue++
+      if (this.consecutiveMonologue >= this.maxMonologue) {
+        return { stuck: true, reason: 'AGENT_MONOLOGUE_LOOP' }
+      }
+    } else {
+      this.consecutiveMonologue = 0
+    }
 
     if (kind === 'read') {
       this.consecutiveReads++
       if (this.consecutiveReads > this.maxConsecutiveReads) {
         return { stuck: true, reason: 'FORCE_PATCH_AFTER_CONSECUTIVE_READS' }
       }
-    } else {
+    } else if (kind !== 'monologue') {
       this.consecutiveReads = 0
+    }
+
+    if (error) {
+      const errSig = sha256({ tool, error: String(error).slice(0, 300) })
+      const errCount = (this.seenErrors.get(errSig) ?? 0) + 1
+      this.seenErrors.set(errSig, errCount)
+      if (errCount >= this.maxErrorRepeats) {
+        return { stuck: true, reason: 'REPEATED_ACTION_ERROR' }
+      }
     }
 
     const sig = sha256({ tool, args, outcome })
@@ -113,11 +150,16 @@ export class CodingStuckDetector {
       const isPingPong = tail[0] !== tail[1] && tail.every((s, idx) => s === tail[idx % 2])
       if (isPingPong) return { stuck: true, reason: 'ALTERNATING_PING_PONG_LOOP' }
     }
-    return { stuck: false, steps: this.steps, consecutiveReads: this.consecutiveReads }
+    return {
+      stuck: false,
+      steps: this.steps,
+      consecutiveReads: this.consecutiveReads,
+      consecutiveMonologue: this.consecutiveMonologue,
+    }
   }
 }
 
-// Bounded 3-attempt CI Self-Heal Loop with [ci-auto-fix] self-trigger guard and same-SHA flake detection.
+// Bounded 3-attempt CI Self-Heal Loop with [ci-auto-fix] self-trigger guard, same-SHA flake detection, and live CodeBridge log triage.
 export class CiSelfHealLoop {
   constructor(db, { maxAttempts = 3 } = {}) {
     this.db = db
@@ -208,6 +250,46 @@ export class CiSelfHealLoop {
       attempts: nextAttempts,
       remaining: this.maxAttempts - nextAttempts,
       commitTag: '[ci-auto-fix]',
+    }
+  }
+
+  async triageAndPlanRepair({
+    mcpBridge,
+    repo,
+    prNumber,
+    headSha,
+    jobId = null,
+    conclusion = 'failure',
+    commitMessage = '',
+    now = Date.now(),
+  }) {
+    const decision = this.evaluate({ repo, prNumber, headSha, conclusion, commitMessage, now })
+    if (decision.action !== 'DISPATCH_WORKTREE_REPAIR' || typeof mcpBridge !== 'function') {
+      return { decision, logExcerpt: null, untrusted: true }
+    }
+    let rawLog = ''
+    try {
+      if (jobId) {
+        const res = await mcpBridge('github_actions_failed_job_triage', {
+          repository: repo,
+          pullNumber: Number(prNumber),
+          jobId: Number(jobId),
+        })
+        rawLog = typeof res === 'string' ? res : JSON.stringify(res)
+      } else {
+        const ci = await mcpBridge('github_pull_request_ci', {
+          repository: repo,
+          number: Number(prNumber),
+        })
+        rawLog = typeof ci === 'string' ? ci : JSON.stringify(ci)
+      }
+    } catch (err) {
+      rawLog = `CI_TRIAGE_ERROR: ${err?.message || 'unknown'}`
+    }
+    return {
+      decision,
+      logExcerpt: truncateBoundedOutput(redactSecrets(rawLog), 8000),
+      untrusted: true,
     }
   }
 
