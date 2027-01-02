@@ -12,12 +12,34 @@ android {
         applicationId = "com.kmjtechno.kristi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 810
-        versionName = "8.1.0"
+        versionCode = 811
+        versionName = "8.1.1"
+    }
+
+    signingConfigs {
+        create("kristiPermanent") {
+            val ksPath = System.getenv("KRISTI_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KRISTI_KEYSTORE_PASS") ?: ""
+                keyAlias = System.getenv("KRISTI_KEY_ALIAS") ?: "kristi-ota"
+                keyPassword = System.getenv("KRISTI_KEY_PASS") ?: ""
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            val ksPath = System.getenv("KRISTI_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfig = signingConfigs.getByName("kristiPermanent")
+            }
+        }
         release {
+            val ksPath = System.getenv("KRISTI_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfig = signingConfigs.getByName("kristiPermanent")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

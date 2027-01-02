@@ -22,11 +22,17 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Cache persistent signing keystore for in-place OTA updates
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: kristi-android-debug-keystore-v1
+      - name: Restore permanent KMJ signing keystore from GitHub Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KRISTI_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KRISTI_ANDROID_KEYSTORE_B64 secret is missing! Refusing to build with an ephemeral debug keystore that breaks in-place OTA updates."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > /tmp/kristi-permanent.jks
+          chmod 600 /tmp/kristi-permanent.jks
+          echo "Permanent KMJ signing keystore restored ($(stat -c '%s' /tmp/kristi-permanent.jks) bytes)"
 
       - name: Generate HD official locked KMJ TECHNO launcher & splash icons
         run: |
@@ -63,8 +69,13 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v8.1.0)
+      - name: Build Native Android APK (v8.1.1 — Permanent Keystore)
         working-directory: android
+        env:
+          KRISTI_KEYSTORE_PATH: /tmp/kristi-permanent.jks
+          KRISTI_KEYSTORE_PASS: ${{ secrets.KRISTI_ANDROID_KEYSTORE_PASS }}
+          KRISTI_KEY_ALIAS: ${{ secrets.KRISTI_ANDROID_KEY_ALIAS }}
+          KRISTI_KEY_PASS: ${{ secrets.KRISTI_ANDROID_KEY_PASS }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Generate OTA release metadata
@@ -75,18 +86,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 810,
-            "versionName": "8.1.0",
+            "versionCode": 811,
+            "versionName": "8.1.1",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v8.1.0: Super-Intelligent Jarvis Mobile Command — Live SSE streaming execution steps, Brain Super-Controls (1-tap Dream Consolidation, Push Briefing, Live Routines toggle), proactive 30s approval watcher, and HD 1080px KMJ splash icon."
+            "releaseNotes": "v8.1.1: Permanent KMJ Android signing keystore (zero future OTA package conflicts), HD 1080px KMJ splash logo, live SSE chat streaming, Brain Super-Controls, and 30s proactive approval watcher."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v8.1.0
+          name: Kristi-AI-Native-Android-v8.1.1
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
