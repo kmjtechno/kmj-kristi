@@ -12,8 +12,8 @@ android {
         applicationId = "com.kmjtechno.kristi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 811
-        versionName = "8.1.1"
+        versionCode = 820
+        versionName = "8.2.0"
     }
 
     signingConfigs {

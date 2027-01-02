@@ -7,6 +7,8 @@ import com.kmjtechno.kristi.BuildConfig
 import com.kmjtechno.kristi.data.AppUpdater
 import com.kmjtechno.kristi.data.ChatMessage
 import com.kmjtechno.kristi.data.KristiApiClient
+import com.kmjtechno.kristi.data.KristiNotificationHelper
+import com.kmjtechno.kristi.data.KristiPermissions
 import com.kmjtechno.kristi.data.KristiUiState
 import com.kmjtechno.kristi.data.SessionPrefs
 import com.kmjtechno.kristi.voice.KristiVoiceEngine
@@ -66,12 +68,45 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
     private var lastKnownApprovalsCount = -1
 
     init {
+        KristiNotificationHelper.ensureChannel(getApplication())
+        refreshPermissions()
         if (_state.value.hasSession) {
             refreshAll()
             refreshAutonomousStatus()
             refreshRoutines()
             checkForUpdates(silent = true)
             startProactiveWatcher()
+        }
+    }
+
+    fun refreshPermissions() {
+        val status = KristiPermissions.inspect(getApplication())
+        _state.update { it.copy(permissions = status) }
+    }
+
+    fun setJarvisLiveMode(enabled: Boolean) {
+        if (enabled) {
+            prefs.saveAutoSpeak(true)
+            _state.update {
+                it.copy(
+                    jarvisLiveMode = true,
+                    autoSpeak = true,
+                    continuousVoice = true
+                )
+            }
+        } else {
+            voice.stopListening()
+            _state.update { it.copy(jarvisLiveMode = false) }
+        }
+    }
+
+    fun handleJarvisOrbTap() {
+        if (_state.value.isSpeaking) {
+            voice.stopSpeaking()
+            val lang = if (_state.value.persona.startsWith("neerja")) "en-IN" else "hi-IN"
+            voice.startListening(lang)
+        } else {
+            toggleMic()
         }
     }
 
@@ -87,6 +122,11 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
                     val prev = lastKnownApprovalsCount
                     lastKnownApprovalsCount = list.size
                     val alertToast = if (prev >= 0 && list.size > prev) {
+                        KristiNotificationHelper.showApprovalAlert(
+                            getApplication(),
+                            list.size,
+                            list.firstOrNull()?.action.orEmpty()
+                        )
                         "Alert: ${list.size} Tier-C approval(s) waiting in Gate tab!"
                     } else null
                     _state.update {

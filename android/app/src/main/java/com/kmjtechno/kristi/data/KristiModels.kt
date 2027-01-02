@@ -85,14 +85,14 @@ data class HostVitals(
     val siteUp: Boolean? = null,
     val alertsCount: Int = 0,
     val mutedUntil: String = "",
-    val version: String = "v8.1.0",
+    val version: String = "v8.2.0",
     val modelFabricProvider: String = "ModelFabric Ready",
     val pendingApprovals: Int = 0
 )
 
 data class AndroidUpdateInfo(
-    val versionCode: Int = 810,
-    val versionName: String = "8.1.0",
+    val versionCode: Int = 820,
+    val versionName: String = "8.2.0",
     val releaseNotes: String = "",
     val apkReady: Boolean = false,
     val sizeBytes: Long = 0L,
@@ -121,6 +121,8 @@ data class KristiUiState(
     val isConnecting: Boolean = false,
     val authError: String? = null,
     val selectedTab: Int = 0, // 0=Voice/Chat, 1=Fleet/Ops, 2=Approvals, 3=Brain, 4=Settings/OTA
+    val jarvisLiveMode: Boolean = false,
+    val permissions: KristiPermissionsStatus = KristiPermissionsStatus(),
     val persona: String = "swara",
     val autoSpeak: Boolean = true,
     val continuousVoice: Boolean = false,

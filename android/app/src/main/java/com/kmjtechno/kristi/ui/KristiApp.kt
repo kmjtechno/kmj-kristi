@@ -102,7 +102,11 @@ import com.kmjtechno.kristi.ui.theme.KmjSurfaceCard
 @Composable
 fun KristiApp(
     vm: KristiViewModel,
-    onRequestMicPermission: (() -> Unit) -> Unit
+    onRequestMicPermission: (() -> Unit) -> Unit,
+    onRequestAllPermissions: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onOpenInstallSettings: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {}
 ) {
     val state by vm.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -124,6 +128,7 @@ fun KristiApp(
         return
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = KmjBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -241,9 +246,33 @@ fun KristiApp(
                 1 -> FleetOpsTab(state, vm)
                 2 -> ApprovalsSecurityTab(state, vm)
                 3 -> BrainAutomationTab(state, vm)
-                else -> SettingsOtaTab(state, vm)
+                else -> SettingsOtaTab(
+                    state = state,
+                    vm = vm,
+                    onRequestAllPermissions = onRequestAllPermissions,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onOpenInstallSettings = onOpenInstallSettings,
+                    onOpenAppSettings = onOpenAppSettings
+                )
             }
         }
+    }
+
+    if (state.jarvisLiveMode) {
+        JarvisLiveVoiceOverlay(
+            state = state,
+            onOrbTap = {
+                onRequestMicPermission { vm.handleJarvisOrbTap() }
+            },
+            onStopSpeaking = { vm.stopSpeaking() },
+            onTogglePersona = {
+                vm.setPersona(if (state.persona == "swara") "neerja" else "swara")
+            },
+            onToggleHandsFree = { vm.toggleContinuousVoice() },
+            onQuickPrompt = { prompt -> vm.sendMessage(prompt, fromVoice = true) },
+            onClose = { vm.setJarvisLiveMode(false) }
+        )
+    }
     }
 }
 
@@ -385,6 +414,24 @@ private fun VoiceChatTab(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = {
+                            onRequestMicPermission {
+                                vm.setJarvisLiveMode(true)
+                                if (!state.isListening && !state.isSpeaking) {
+                                    vm.toggleMic()
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("JARVIS LIVE", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
                     OutlinedButton(
                         onClick = { vm.testVoice() },
                         shape = RoundedCornerShape(6.dp),
@@ -393,7 +440,7 @@ private fun VoiceChatTab(
                     ) {
                         Icon(Icons.Default.VolumeUp, contentDescription = null, tint = KmjInk, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Test Voice", color = KmjInk, fontSize = 11.sp)
+                        Text("Test", color = KmjInk, fontSize = 11.sp)
                     }
                     if (state.isSpeaking) {
                         Button(
@@ -1119,12 +1166,93 @@ private fun BrainAutomationTab(state: KristiUiState, vm: KristiViewModel) {
 }
 
 @Composable
-private fun SettingsOtaTab(state: KristiUiState, vm: KristiViewModel) {
+private fun SettingsOtaTab(
+    state: KristiUiState,
+    vm: KristiViewModel,
+    onRequestAllPermissions: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onOpenInstallSettings: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {}
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            val perms = state.permissions
+            SectionCard(title = "JARVIS PERMISSIONS CENTER") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (perms.allCoreGranted) "All Jarvis permissions active" else "Grant missing permissions for full Jarvis mode",
+                        color = if (perms.allCoreGranted) KmjGreen else KmjAmber,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusBadge(
+                        text = if (perms.allCoreGranted) "READY" else "ACTION",
+                        color = if (perms.allCoreGranted) KmjGreen else KmjAmber
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                PermissionStatusRow("Microphone (Jarvis Voice)", perms.micGranted)
+                PermissionStatusRow("Lock-Screen Alerts (Notifications)", perms.notificationsGranted)
+                PermissionStatusRow("Bluetooth Hands-Free Audio", perms.bluetoothGranted)
+                PermissionStatusRow("1-Tap OTA APK Install", perms.installPackagesGranted)
+                PermissionStatusRow("Unrestricted 24x7 Battery", perms.batteryUnrestricted)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onRequestAllPermissions,
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Grant Runtime", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBatterySettings,
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Battery 24x7", color = KmjInk, fontSize = 11.5.sp)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenInstallSettings,
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Allow OTA Install", color = KmjInk, fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAppSettings,
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("App Settings", color = KmjMuteLight, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+
         item {
             SectionCard(title = "IN-APP OTA AUTO-UPDATE") {
                 Row(
@@ -1293,6 +1421,25 @@ private fun StatusBadge(text: String, color: Color) {
             .padding(horizontal = 7.dp, vertical = 3.dp)
     ) {
         Text(text = text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(label: String, granted: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = KmjInk, fontSize = 12.sp)
+        Text(
+            text = if (granted) "GRANTED" else "MISSING",
+            color = if (granted) KmjGreen else KmjAmber,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 

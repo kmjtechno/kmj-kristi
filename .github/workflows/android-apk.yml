@@ -69,7 +69,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v8.1.1 — Permanent Keystore)
+      - name: Build Native Android APK (v8.2.0 — Jarvis Live Voice HUD + Full Permissions)
         working-directory: android
         env:
           KRISTI_KEYSTORE_PATH: /tmp/kristi-permanent.jks
@@ -86,18 +86,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 811,
-            "versionName": "8.1.1",
+            "versionCode": 820,
+            "versionName": "8.2.0",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v8.1.1: Permanent KMJ Android signing keystore (zero future OTA package conflicts), HD 1080px KMJ splash logo, live SSE chat streaming, Brain Super-Controls, and 30s proactive approval watcher."
+            "releaseNotes": "v8.2.0: Dedicated Full-Screen Jarvis Live Voice HUD (animated core orb, equalizer, 1-tap barge-in, hands-free wake-lock), Complete Jarvis Permissions Center (Mic, Notifications, Bluetooth, Battery Exemption, OTA Install), and real Android lock-screen Tier-C approval alerts."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v8.1.1
+          name: Kristi-AI-Native-Android-v8.2.0
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
