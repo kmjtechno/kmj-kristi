@@ -340,4 +340,70 @@ test('v8.0 createAutonomousTaskExecutor: runs read->edit->gate->complete loop, b
   }
 })
 
+test('v8.0 mcp-oauth: PKCE S256, single-flight rotating refresh_token persistence, and 401 auto-refresh in bridge()', async () => {
+  const { createPkcePair, buildAuthorizeUrl, createOAuthTokenProvider, saveOAuthStateAtomic, readOAuthState } = await import('./mcp-oauth.js')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const pkce = createPkcePair()
+  assert.ok(pkce.verifier.length >= 43 && pkce.challenge.length === 43)
+  const url = buildAuthorizeUrl({ clientId: 'cb_test', redirectUri: 'http://127.0.0.1:18799/cb', codeChallenge: pkce.challenge, state: 'st1' })
+  assert.ok(url.includes('code_challenge_method=S256') && url.includes('offline_access'))
+
+  const dir = mkdtempSync(join(tmpdir(), 'kristi-oauth-'))
+  try {
+    const stateFile = join(dir, 'mcp-oauth.json')
+    const now = 1_700_000_000
+    saveOAuthStateAtomic(stateFile, {
+      client_id: 'cb_kristi_test',
+      access_token: 'old_jwt_token',
+      refresh_token: 'rt_v1',
+      expires_at: now + 30, // within 120s refresh skew -> triggers refresh
+    })
+
+    let refreshCalls = 0
+    const mockFetch = async () => {
+      refreshCalls++
+      return new Response(JSON.stringify({
+        access_token: `jwt_v${refreshCalls + 1}`,
+        refresh_token: `rt_v${refreshCalls + 1}`,
+        expires_in: 900,
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+
+    const provider = createOAuthTokenProvider({ stateFile, request: mockFetch, nowSec: () => now })
+    assert.equal(provider.hasCredentials(), true)
+    // Concurrent calls must coalesce into ONE single-flight refresh (never reuse rotated refresh_token)
+    const [t1, t2] = await Promise.all([provider.getToken(), provider.getToken()])
+    assert.equal(t1, 'jwt_v2')
+    assert.equal(t2, 'jwt_v2')
+    assert.equal(refreshCalls, 1)
+    assert.equal(readOAuthState(stateFile).refresh_token, 'rt_v2')
+
+    // bridge() auto-refreshes once on 401 and succeeds
+    let mcpCalls = 0
+    const mcpFetch = async (_u, opts) => {
+      mcpCalls++
+      const auth = opts.headers.Authorization
+      if (auth === 'Bearer jwt_v2') return new Response('Unauthorized', { status: 401 })
+      const body = JSON.parse(opts.body)
+      if (body.method === 'initialize') {
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-11-25' } }), { status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's1' } })
+      }
+      if (body.method === 'notifications/initialized') return new Response('', { status: 202 })
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { structuredContent: { ok: true, rotated: true } } }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    const mcp = bridge(provider, mcpFetch)
+    const res = await mcp('list_devices', {})
+    assert.equal(res.rotated, true)
+    assert.equal(refreshCalls, 2)
+    assert.equal(readOAuthState(stateFile).refresh_token, 'rt_v3')
+    assert.ok(mcpCalls >= 3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
 

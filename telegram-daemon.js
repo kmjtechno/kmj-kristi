@@ -23,6 +23,7 @@ import { CiSelfHealLoop } from './dev-orchestrator.js'
 import { SupremeOrchestrator } from './supreme-orchestrator.js'
 import { AutonomousCodeBridgeWorker, createAutonomousTaskExecutor } from './autonomous-worker.js'
 import { bridge } from './adapters.js'
+import { createOAuthTokenProvider } from './mcp-oauth.js'
 import { monitor } from './monitor.js'
 
 export function registerDefaultTools(registry) {
@@ -84,7 +85,9 @@ if (import.meta.main) {
   const heartbeat = new Heartbeat(queue.db)
   registerDefaultTools(registry)
 
-  const mcpRead = cfg.mcpToken ? bridge(cfg.mcpToken) : null
+  const mcpOAuthFile = process.env.KRISTI_MCP_OAUTH_FILE || join(cfg.home, 'mcp-oauth.json')
+  const mcpAuth = createOAuthTokenProvider({ stateFile: mcpOAuthFile, staticToken: cfg.mcpToken })
+  const mcpRead = mcpAuth.hasCredentials() ? bridge(mcpAuth) : null
   const feed = mcpRead ? monitor(mcpRead) : null
   const currentRemote = feed ? feed.current : () => null
   const answerFn = createModelFabricAnswerFn({

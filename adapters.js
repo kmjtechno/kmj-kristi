@@ -142,7 +142,7 @@ export function isAllowedCodeBridgeTool(name) {
     || CODEBRIDGE_MCP_ALLOWLIST.C.includes(clean)
 }
 
-export function bridge(token, request=fetch, { persistentSession = true, timeoutMs = 30000 } = {}) {
+export function bridge(tokenOrProvider, request=fetch, { persistentSession = true, timeoutMs = 30000 } = {}) {
   let sessionId = null
   let protocolVersion = null
   let initialized = false
@@ -153,9 +153,18 @@ export function bridge(token, request=fetch, { persistentSession = true, timeout
     initialized = false
   }
 
-  async function invokeOnce(name, args) {
+  async function resolveToken(forceRefresh = false) {
+    if (typeof tokenOrProvider === 'string') return tokenOrProvider
+    if (typeof tokenOrProvider === 'function') return await tokenOrProvider({ forceRefresh })
+    if (tokenOrProvider && typeof tokenOrProvider.getToken === 'function') {
+      return await tokenOrProvider.getToken({ forceRefresh })
+    }
+    return ''
+  }
+
+  async function invokeOnce(name, args, activeToken) {
     const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream',
-      Authorization:'Bearer '+token}
+      Authorization:'Bearer '+activeToken}
     if (persistentSession && sessionId) headers['Mcp-Session-Id'] = sessionId
     if (persistentSession && protocolVersion) headers['MCP-Protocol-Version'] = protocolVersion
     const signal=AbortSignal.timeout(Math.max(5000, Math.min(120000, Number(timeoutMs) || 30000)))
@@ -167,6 +176,7 @@ export function bridge(token, request=fetch, { persistentSession = true, timeout
         const err = Object.assign(Error('Transport'),{
           status: res.status,
           retryable:[502,503,504].includes(res.status),
+          authExpired: res.status === 401,
           sessionExpired: res.status === 404 || res.status === 400,
         })
         throw err
@@ -218,13 +228,21 @@ export function bridge(token, request=fetch, { persistentSession = true, timeout
   }
 
   return async (name,args={})=>{
-    if (!token || !isAllowedCodeBridgeTool(name)) throw Error('Denied')
+    if (!isAllowedCodeBridgeTool(name)) throw Error('Denied')
+    const activeToken = await resolveToken(false)
+    if (!activeToken) throw Error('Denied')
     try {
-      return await invokeOnce(name, args)
+      return await invokeOnce(name, args, activeToken)
     } catch (err) {
+      if (err?.authExpired && typeof tokenOrProvider !== 'string') {
+        resetSession()
+        const refreshed = await resolveToken(true)
+        if (!refreshed) throw err
+        return await invokeOnce(name, args, refreshed)
+      }
       if (persistentSession && initialized && err?.sessionExpired) {
         resetSession()
-        return await invokeOnce(name, args)
+        return await invokeOnce(name, args, activeToken)
       }
       throw err
     }
