@@ -29,6 +29,8 @@ import { monitor } from './monitor.js'
 export function registerDefaultTools(registry) {
   const defaults = [
     { name: 'briefing.full', tier: 'A', description: 'Run full live Kristi briefing across server vitals, kmjtechno.com, services, missions, and alerts', keywords: 'briefing daily report morning status sab kaisa hai kristi' },
+    { name: 'system.audit', tier: 'A', description: 'Run full parallel KMJ system audit across server vitals, sites, SSL, systemd services, ModelFabric, 8-product ecosystem, CI, and audit ledger to find bugs', keywords: 'full system audit bug find scan check health diagnostics issues' },
+    { name: 'system.audit_fix', tier: 'B', description: 'Run full KMJ system audit, find bugs, auto-resume blocked jobs, run Tier-B self-heal, and trigger autonomous CodeBridge bug-fix cycle', keywords: 'full system audit bugs find fix repair heal auto fix troubleshoot' },
     { name: 'growth.audit', tier: 'A', description: 'Run live SEO & GEO (AI Search) audit for kmjtechno.com with prioritized fixes', keywords: 'seo geo marketing growth audit website ranking llms' },
     { name: 'host.vitals', tier: 'A', description: 'Read live KMJ-elite CPU load, RAM, disk usage, and uptime', keywords: 'server host cpu ram disk storage memory vitals health' },
     { name: 'site.health', tier: 'A', description: 'Probe live HTTPS status and response latency of kmjtechno.com', keywords: 'website site kmjtechno ping live up down latency' },
@@ -390,7 +392,30 @@ if (import.meta.main) {
     console.log('KRISTI_TELEGRAM_DAEMON=STARTED')
     while (!stopping) {
       try {
-        await bot.pollOnce({ queue, remote: currentRemote(), memory, gate, registry, heartbeat })
+        await bot.pollOnce({
+          queue,
+          remote: currentRemote(),
+          memory,
+          gate,
+          registry,
+          heartbeat,
+          answerFn,
+          kristiDeps: {
+            hostVitals: () => readHostVitals(tgActive),
+            probeModelFabricHealth,
+            fetchFleetOverview,
+            growth,
+            mailBridge,
+            ecosystem,
+            ciHeal,
+            supreme,
+            mcpBridge: mcpRead,
+            autonomousWorker,
+            dream,
+            routines,
+            watchdog,
+          },
+        })
       } catch (err) {
         console.error('TG_POLL_ERR=' + err.message)
         if (!stopping) await delay(5000)

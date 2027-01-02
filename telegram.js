@@ -169,6 +169,39 @@ export class TelegramJarvis {
       await this.sendMessage(routed.text)
       return { handled: true, type: 'deterministic', fromVoice, routed }
     }
+    // v8.2: Execute 0-LLM-token instant Jarvis actions (full system audit, auto-fix, vitals, 24x7 worker) on Telegram too
+    if (ctx.kristiDeps) {
+      try {
+        const { tryJarvisInstantAction } = await import('./jarvis-core.js')
+        const instant = await tryJarvisInstantAction(text, {
+          ...ctx.kristiDeps,
+          remote: ctx.remote,
+          queue: ctx.queue,
+          memory: ctx.memory,
+          gate: ctx.gate,
+        })
+        if (instant?.reply) {
+          await this.sendMessage(instant.reply)
+          return { handled: true, type: 'jarvis_instant', route: instant.route, fromVoice, routed, text: instant.reply }
+        }
+      } catch (err) {
+        await this.sendMessage(`Jarvis action error: ${String(err?.message || err).slice(0, 300)}`)
+        return { handled: true, type: 'jarvis_error', fromVoice, routed }
+      }
+    }
+    // v8.2: Fast ModelFabric AI reply on Telegram when answerFn is wired
+    if (typeof ctx.answerFn === 'function') {
+      try {
+        const reply = await ctx.answerFn(text, { mode: 'chat' })
+        const cleanReply = String(reply || '').trim() || 'Done.'
+        await this.sendMessage(cleanReply)
+        return { handled: true, type: 'llm_reply', fromVoice, routed, text: cleanReply }
+      } catch (err) {
+        const errMsg = `Kristi AI temporarily unavailable: ${String(err?.message || err).slice(0, 240)}`
+        await this.sendMessage(errMsg)
+        return { handled: true, type: 'llm_error', fromVoice, routed, text: errMsg }
+      }
+    }
     return { handled: true, type: 'llm_escalate', fromVoice, routed }
   }
 

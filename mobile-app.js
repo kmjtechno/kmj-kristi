@@ -3336,7 +3336,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           const body = await readJson(req)
           dream?.recordEvent('chat', { text: String(body.text || '').slice(0, 140) }, 'owner')
           const remote = currentRemote()
-          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview }
+          const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview, autonomousWorker, supreme, mcpBridge }
           const instant = await tryJarvisInstantAction(body.text, kristiDeps)
           if (instant) {
             sendJson(res, 200, { mode: 'instant', route: instant.route, reply: instant.reply, spokenReply: buildSpokenReply(instant.reply, instant.route) })
@@ -3347,6 +3347,15 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             sendJson(res, 200, { mode: 'deterministic', route: routed.route, reply: routed.text, spokenReply: buildSpokenReply(routed.text, routed.route) })
             return
           }
+          const execChatTool = async (name, args, target = 'ecosystem') => {
+            const tierAOut = await executeTierATool(name, args, kristiDeps)
+            if (tierAOut) return tierAOut
+            const execRes = await executeApprovedAction(
+              { action: name, target, payload: args || {} },
+              { queue, memory, gate, dream, webPush, answerFn, remote, hostVitals, watchdog, mailBridge, growth, ciHealer: ciHealLoop, mcpBridge, autonomousWorker }
+            ).catch(err => ({ executed: false, detail: `Tool error: ${err?.message || 'failed'}` }))
+            return execRes?.detail || null
+          }
           const t0 = Date.now()
           const planned = body.multiStep
             ? await runReActAgentLoop({
@@ -3356,7 +3365,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
                 frozenMemory: dream ? dream.frozenPromptSection() : '',
                 history: Array.isArray(body.history) ? body.history.slice(-4) : [],
                 answerFn,
-                executeTool: (name, args) => executeTierATool(name, args, kristiDeps),
+                executeTool: (name, args) => execChatTool(name, args),
                 gate,
                 journal: workflowJournal,
                 runId: body.runId ? String(body.runId).slice(0, 64) : null,
@@ -3382,8 +3391,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
             latencyMs: Date.now() - t0,
             status: planned?.status === 'LOCAL_FALLBACK' ? 'fallback' : 'ok',
           })
-          if (!body.multiStep && planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
-            const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
+          if (!body.multiStep && planned.status === 'AUTO_APPROVED' && (planned.tool?.tier === 'A' || planned.tool?.tier === 'B')) {
+            const liveOut = await execChatTool(planned.tool.name, planned.tool.args, planned.tool.target)
             if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
           }
           sendJson(res, 200, { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })
@@ -3406,7 +3415,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
           try {
             emit('status', { phase: 'routing', label: 'Analyzing command & live tools...' })
             const remote = currentRemote()
-            const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview }
+            const kristiDeps = { queue, gate, memory, dream, routines, growth, mailBridge, ecosystem, ciHeal: ciHealLoop, answerFn, remote, hostVitals, probeSite, alerts: watchdog?.activeAlerts || [], services: watchdog?.lastServices || null, modelFabricHealth, probeModelFabricHealth, fetchFleetOverview, autonomousWorker, supreme, mcpBridge }
             const instant = await tryJarvisInstantAction(body.text, kristiDeps)
             if (instant) {
               emit('step', { phase: 'instant', label: `Executed instant command: ${instant.route}` })
@@ -3421,6 +3430,16 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
               res.end()
               return
             }
+            const execStreamTool = async (name, args, target = 'ecosystem') => {
+              emit('step', { phase: 'tool', label: `Executing live tool: ${name}` })
+              const tierAOut = await executeTierATool(name, args, kristiDeps)
+              if (tierAOut) return tierAOut
+              const execRes = await executeApprovedAction(
+                { action: name, target, payload: args || {} },
+                { queue, memory, gate, dream, webPush, answerFn, remote, hostVitals, watchdog, mailBridge, growth, ciHealer: ciHealLoop, mcpBridge, autonomousWorker }
+              ).catch(err => ({ executed: false, detail: `Tool error: ${err?.message || 'failed'}` }))
+              return execRes?.detail || null
+            }
             emit('status', {
               phase: 'planning',
               label: body.multiStep ? 'Running multi-step ReAct loop...' : 'Consulting ModelFabric & Kristi Brain...',
@@ -3434,10 +3453,7 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
                   frozenMemory: dream ? dream.frozenPromptSection() : '',
                   history: Array.isArray(body.history) ? body.history.slice(-4) : [],
                   answerFn,
-                  executeTool: (name, args) => {
-                    emit('step', { phase: 'tool', label: `Running tool: ${name}` })
-                    return executeTierATool(name, args, kristiDeps)
-                  },
+                  executeTool: (name, args) => execStreamTool(name, args),
                   gate,
                   journal: workflowJournal,
                   runId: body.runId ? String(body.runId).slice(0, 64) : null,
@@ -3463,9 +3479,8 @@ export function createKristiMobileApp({ appToken, queue, memory, gate, registry,
               latencyMs: Date.now() - t0,
               status: planned?.status === 'LOCAL_FALLBACK' ? 'fallback' : 'ok',
             })
-            if (!body.multiStep && planned.status === 'AUTO_APPROVED' && planned.tool?.tier === 'A') {
-              emit('step', { phase: 'tool', label: `Running live tool: ${planned.tool.name}` })
-              const liveOut = await executeTierATool(planned.tool.name, planned.tool.args, kristiDeps)
+            if (!body.multiStep && planned.status === 'AUTO_APPROVED' && (planned.tool?.tier === 'A' || planned.tool?.tier === 'B')) {
+              const liveOut = await execStreamTool(planned.tool.name, planned.tool.args, planned.tool.target)
               if (liveOut) planned.reply = `${planned.reply}\n\n${liveOut}`
             }
             emit('done', { mode: 'planner', ...planned, spokenReply: buildSpokenReply(planned?.reply || '', 'planner') })

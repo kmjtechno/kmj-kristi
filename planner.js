@@ -176,19 +176,20 @@ export function localFallbackReply(query, { remote = null, jobs = [], approvals 
   return `Maine aapka message suna: "${String(query ?? '').slice(0, 120)}". Free Cloud AI route abhi standby par hai (${devText}). Instant actions ke liye "kaam batao", "vyapar", "pc dikhao" ya Control/Memory tabs use karein.`
 }
 
-async function postChatJson(url, key, payload, fetchImpl, extraHeaders = {}) {
+async function postChatJson(url, key, payload, fetchImpl, extraHeaders = {}, timeoutMs = 30000) {
   const headers = { Accept: 'application/json', 'Content-Type': 'application/json', ...extraHeaders }
   if (key) headers.Authorization = `Bearer ${key}`
   const body = typeof payload === 'string' ? payload : JSON.stringify(payload)
+  const clampedTimeout = Math.max(4000, Math.min(60000, Number(timeoutMs) || 30000))
   return fetchImpl(url, {
     method: 'POST',
     headers,
     body,
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(clampedTimeout),
   })
 }
 
-async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens = 512) {
+async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens = 512, timeoutMs = 25000) {
   const body = JSON.stringify({
     model: 'modelfabric-auto',
     messages: [{ role: 'user', content: String(combinedPrompt ?? '') }],
@@ -203,7 +204,8 @@ async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl,
     .update(body)
     .digest('hex')
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const maxAttempts = timeoutMs <= 15000 ? 1 : 2
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       const admitRes = await fetchImpl(MODELFABRIC_MODELS_URL, {
         method: 'GET',
@@ -214,10 +216,10 @@ async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl,
           'X-ModelFabric-Policy': MODELFABRIC_POLICY,
           'X-ModelFabric-Request-Digest': requestDigest,
         },
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(Math.min(12000, timeoutMs)),
       })
       if (!admitRes.ok) {
-        if ([429, 502, 503].includes(admitRes.status) && attempt === 0) continue
+        if ([429, 502, 503].includes(admitRes.status) && attempt + 1 < maxAttempts) continue
         return { text: null, status: admitRes.status, res: admitRes }
       }
       const admitJson = await admitRes.json()
@@ -227,16 +229,16 @@ async function callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl,
       const res = await postChatJson(endpoint, key, body, fetchImpl, {
         'X-ModelFabric-Policy': MODELFABRIC_POLICY,
         'X-ModelFabric-Admission-Ticket': ticket,
-      })
+      }, timeoutMs)
       if (res.ok) {
         const data = await res.json()
         const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
         if (text) return { text, status: res.status, res }
       }
       if (![429, 502, 503].includes(res.status)) return { text: null, status: res.status, res }
-      if (attempt === 1) return { text: null, status: res.status, res }
+      if (attempt + 1 >= maxAttempts) return { text: null, status: res.status, res }
     } catch {
-      if (attempt === 1) break
+      if (attempt + 1 >= maxAttempts) break
     }
   }
   return { text: null, status: 0, res: null }
@@ -280,11 +282,15 @@ export function createModelFabricAnswerFn({
     else localCooldowns.set(name, until)
   }
 
+  let modelfabricNeedsAdmission = false
+
   return async (combinedPrompt, promptObj = null, opts = {}) => {
     const now = opts.now ?? Date.now()
     const effectiveMode = opts.mode || mode
     const isSensitive = Boolean(opts.sensitive)
     const maxTokens = effectiveMode === 'code' ? 4096 : 512
+    const reqTimeoutMs = effectiveMode === 'code' ? 30000 : 12000
+    const maxAttempts = 2
     const messages = promptObj
       ? [{ role: 'system', content: promptObj.system }, { role: 'user', content: promptObj.user }]
       : [{ role: 'user', content: String(combinedPrompt ?? '') }]
@@ -292,43 +298,44 @@ export function createModelFabricAnswerFn({
     // Tier 1: KMJ ModelFabric unified gateway (supports both private-source strict-free-cloud AND general-chat kmjmf_ tokens)
     if (key && endpoint && !isCooling('modelfabric', now)) {
       if (/^kmjmf_[A-Za-z0-9]{48}$/.test(key)) {
-        const useStrictFirst = effectiveMode === 'code' || isSensitive
+        const useStrictFirst = effectiveMode === 'code' || isSensitive || modelfabricNeedsAdmission
         if (useStrictFirst) {
-          const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
+          const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens, reqTimeoutMs)
           if (out.text) return out.text
           if (out.status === 429) tripCooldown('modelfabric', out.res, now)
         }
-        if (!isCooling('modelfabric', now)) {
+        if (!isCooling('modelfabric', now) && !useStrictFirst) {
           // General-chat ModelFabric tokens accept exact allowlisted keys: model, messages, stream
-          for (let attempt = 0; attempt < 2; attempt++) {
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
             try {
-              const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, stream: false }, fetchImpl)
+              const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, stream: false }, fetchImpl, {}, reqTimeoutMs)
               if (res.ok) {
                 const data = await res.json()
                 const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
                 if (text) return text
               }
               if (res.status === 403 && !useStrictFirst) {
-                // Private-source token on chat mode: fall back to strict-free-cloud admission ticket flow
-                const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens)
+                // Cache admission requirement so subsequent chat turns never waste a 403 round-trip
+                modelfabricNeedsAdmission = true
+                const out = await callModelFabricAdmitted(endpoint, key, combinedPrompt, fetchImpl, maxTokens, reqTimeoutMs)
                 if (out.text) return out.text
                 if (out.status === 429) tripCooldown('modelfabric', out.res, now)
                 break
               }
               if (res.status === 429) {
                 tripCooldown('modelfabric', res, now)
-                if (attempt === 0) continue
+                if (attempt + 1 < maxAttempts) continue
               }
               if (![429, 502, 503].includes(res.status)) break
             } catch {
-              if (attempt === 1) break
+              if (attempt + 1 >= maxAttempts) break
             }
           }
         }
       } else {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
           try {
-            const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+            const res = await postChatJson(endpoint, key, { model: 'modelfabric-auto', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
             if (res.ok) {
               const data = await res.json()
               const text = data?.choices?.[0]?.message?.content ?? data?.text ?? data?.reply ?? ''
@@ -336,11 +343,11 @@ export function createModelFabricAnswerFn({
             }
             if (res.status === 429) {
               tripCooldown('modelfabric', res, now)
-              if (attempt === 0) continue
+              if (attempt + 1 < maxAttempts) continue
             }
             if (![429, 502, 503].includes(res.status)) break
           } catch {
-            if (attempt === 1) break
+            if (attempt + 1 >= maxAttempts) break
           }
         }
       }
@@ -349,7 +356,7 @@ export function createModelFabricAnswerFn({
     // Tier 2a: Groq Free (fast LPU, does not train on API data)
     if (groqKey && !isCooling('groq', now)) {
       try {
-        const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(GROQ_CHAT_ENDPOINT, groqKey, { model: 'openai/gpt-oss-120b', messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? ''
@@ -373,7 +380,7 @@ export function createModelFabricAnswerFn({
     for (const p of extProviders) {
       if (!p.key || (isSensitive && !p.sensitiveOk) || isCooling(p.id, now)) continue
       try {
-        const res = await postChatJson(p.url, p.key, { model: p.model, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(p.url, p.key, { model: p.model, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? ''
@@ -389,7 +396,7 @@ export function createModelFabricAnswerFn({
     if (hasCloudflare && !isCooling('cloudflare', now)) {
       try {
         const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccountId)}/ai/v1/chat/completions`
-        const res = await postChatJson(cfUrl, cloudflareToken, { model: cloudflareModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(cfUrl, cloudflareToken, { model: cloudflareModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? data?.result?.response ?? ''
@@ -409,7 +416,8 @@ export function createModelFabricAnswerFn({
           openRouterKey,
           { model: openRouterModel, messages, temperature: 0.2, max_tokens: maxTokens },
           fetchImpl,
-          { 'HTTP-Referer': 'https://kristi.kmjtechno.com', 'X-Title': 'Kristi AI' }
+          { 'HTTP-Referer': 'https://kristi.kmjtechno.com', 'X-Title': 'Kristi AI' },
+          reqTimeoutMs
         )
         if (res.ok) {
           const data = await res.json()
@@ -425,7 +433,7 @@ export function createModelFabricAnswerFn({
     // Tier 2d: Google AI Studio Gemini OpenAI-compatible (non-sensitive tasks only)
     if (geminiKey && !isSensitive && !isCooling('gemini', now)) {
       try {
-        const res = await postChatJson(GEMINI_OPENAI_ENDPOINT, geminiKey, { model: geminiModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(GEMINI_OPENAI_ENDPOINT, geminiKey, { model: geminiModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? ''
@@ -440,7 +448,7 @@ export function createModelFabricAnswerFn({
     // Tier 2e: NVIDIA Build NIM free dev/prototyping tier (non-sensitive tasks only)
     if (nvidiaKey && !isSensitive && !isCooling('nvidia', now)) {
       try {
-        const res = await postChatJson(NVIDIA_CHAT_ENDPOINT, nvidiaKey, { model: nvidiaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(NVIDIA_CHAT_ENDPOINT, nvidiaKey, { model: nvidiaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? ''
@@ -455,7 +463,7 @@ export function createModelFabricAnswerFn({
     // Tier 3: Private Local Ollama / vLLM (zero data egress)
     if (ollamaUrl && !isCooling('ollama', now)) {
       try {
-        const res = await postChatJson(ollamaUrl, '', { model: ollamaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl)
+        const res = await postChatJson(ollamaUrl, '', { model: ollamaModel, messages, temperature: 0.2, max_tokens: maxTokens }, fetchImpl, {}, reqTimeoutMs)
         if (res.ok) {
           const data = await res.json()
           const text = data?.choices?.[0]?.message?.content ?? data?.message?.content ?? ''
