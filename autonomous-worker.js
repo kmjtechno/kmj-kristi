@@ -548,7 +548,10 @@ export class AutonomousCodeBridgeWorker {
         project: lane.project,
         task: taskId,
         ...(leaseToken ? { leaseToken } : {}),
-        progress: `${exitEval.action}: ${boundedSummary.slice(0, 400)}`,
+        summary: `${exitEval.action}: ${boundedSummary.slice(0, 1200)}`,
+        next: exitEval.action === 'BLOCK_TEST_TAMPERING'
+          ? 'Owner review required: test integrity guard tripped.'
+          : 'Continue autonomous repair/verification on next cycle.',
       })
       const cb = this.breaker.record({
         progressed: exitEval.action === 'CONTINUE_WORK',
