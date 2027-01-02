@@ -12,8 +12,8 @@ android {
         applicationId = "com.kmjtechno.kristi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 702
-        versionName = "7.0.2"
+        versionCode = 800
+        versionName = "8.0.0"
     }
 
     buildTypes {

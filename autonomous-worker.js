@@ -79,12 +79,13 @@ export function createAutonomousTaskExecutor({ answerFn, maxSteps = 10 } = {}) {
       const prompt = [
         `You are Kristi v8.0 Autonomous CodeBridge Engineer working on project "${lane.project}" (device "${lane.device}").`,
         `Task Objective: ${taskObjective}`,
+        `Allowed tools: ${[...AUTONOMOUS_EXECUTOR_TOOLS].join(', ')}`,
         `Configured quality gates: ${gates.length ? gates.join(', ') : 'none'}`,
         snapshot ? `Snapshot: ${truncateBoundedOutput(JSON.stringify(snapshot), 1800)}` : '',
         recentObs ? `Recent observations:\n${recentObs}` : '',
         'Respond ONLY with a single JSON object:',
         '{"thought":"brief plan","tool":{"name":"<allowed_tool>","args":{...}} | null,"done":false,"exitSignal":false,"completionIndicators":0,"blockedSpecContradiction":false,"summary":"..."}',
-        'Rules: Never invoke Tier C/D tools (merge/deploy/restart/cleanup). Never delete tests. Run a quality gate before setting done=true & exitSignal=true.',
+        'Rules: Only pick tool.name from Allowed tools (never pass a gate name like format_src as tool.name; call tool.name="run_quality_gate" with args {"gate":"<gate_name>","requestKey":"<unique_key>"}). Never invoke Tier C/D tools (merge/deploy/restart/cleanup). Never delete tests. Run a quality gate before setting done=true & exitSignal=true.',
       ].filter(Boolean).join('\n')
 
       const rawReply = await answerFn(prompt, null, { mode: 'code', now })

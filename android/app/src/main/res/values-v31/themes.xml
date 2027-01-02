@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KristiAI" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#05090D</item>
+        <item name="android:navigationBarColor">#030B10</item>
+        <item name="android:windowBackground">#030B10</item>
+        <item name="android:windowSplashScreenBackground">#05090D</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/kmj_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#05090D</item>
+    </style>
+</resources>

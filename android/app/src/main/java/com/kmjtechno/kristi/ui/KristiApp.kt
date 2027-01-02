@@ -455,6 +455,7 @@ private fun VoiceChatTab(
             listOf(
                 "Morning Briefing" to "morning briefing do",
                 "8-Product Health" to "ecosystem status batao",
+                "24x7 Engine" to "autonomous 24x7 worker status batao",
                 "KMJ-elite Vitals" to "server status batao",
                 "Pending Approvals" to "pending approvals dikhao",
                 "SSL & SEO Check" to "kmjtechno.com health check karo"
@@ -620,11 +621,178 @@ private fun ChatBubble(msg: ChatMessage, onReplay: () -> Unit) {
 
 @Composable
 private fun FleetOpsTab(state: KristiUiState, vm: KristiViewModel) {
+    val kmjRepos = listOf(
+        "kmj-main-platform",
+        "kmj-codebridge",
+        "kmj-kristi",
+        "kmj-cloudos",
+        "kmj-mail-engine",
+        "kmj-omnidesk",
+        "kmj-calibration-studio",
+        "kmj-cinecore"
+    )
+    var selectedRepo by remember { mutableStateOf("kmj-main-platform") }
+    var missionGoal by remember { mutableStateOf("") }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            val auto = state.autonomous
+            SectionCard(title = "24x7 AUTONOMOUS CODEBRIDGE ENGINE (v8.0)") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusBadge(
+                        text = if (auto.enabled) "24x7 ACTIVE" else "STANDBY",
+                        color = if (auto.enabled) KmjGreen else KmjAmber
+                    )
+                    StatusBadge(
+                        text = "BREAKER: ${auto.breakerState}",
+                        color = if (auto.breakerState.equals("CLOSED", true)) KmjGreen else KmjRed
+                    )
+                    StatusBadge(
+                        text = "LEDGER: ${auto.ledgerTotal}",
+                        color = if (auto.ledgerValid) KmjGreen else KmjRed
+                    )
+                }
+                if (state.lastTickSummary.isNotBlank()) {
+                    Text(
+                        text = "Last Tick: ${state.lastTickSummary}",
+                        color = KmjInk,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (auto.recentAudit.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    auto.recentAudit.take(4).forEach { ev ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(KmjSurfaceCard)
+                                .border(1.dp, KmjBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${ev.project} · ${ev.eventType}",
+                                    color = KmjInk,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (ev.summary.isNotBlank()) {
+                                    Text(
+                                        text = ev.summary,
+                                        color = KmjMute,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            StatusBadge(
+                                text = ev.status.uppercase().take(12),
+                                color = if (ev.status.contains("ERR", true) || ev.status.contains("FAIL", true)) KmjRed else KmjGreen
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { vm.triggerAutonomousTick() },
+                        enabled = !state.isRunningTick,
+                        colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (state.isRunningTick) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Running...", color = Color.White, fontSize = 12.sp)
+                        } else {
+                            Icon(Icons.Default.Memory, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Run 24x7 Tick", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { vm.refreshAutonomousStatus() },
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(0.75f)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = KmjInk, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Refresh", color = KmjInk, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "LAUNCH AUTONOMOUS DEV MISSION") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    kmjRepos.forEach { repo ->
+                        SmallToggleChip(
+                            label = repo.removePrefix("kmj-"),
+                            active = selectedRepo == repo,
+                            onClick = { selectedRepo = repo }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = missionGoal,
+                    onValueChange = { missionGoal = it },
+                    label = { Text("Mission goal for $selectedRepo") },
+                    placeholder = { Text("e.g. Fix tests, optimize API, or audit PR", color = KmjMute, fontSize = 12.sp) },
+                    colors = kmjFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (missionGoal.isNotBlank()) {
+                            vm.launchDevMission(selectedRepo, missionGoal)
+                            missionGoal = ""
+                        }
+                    },
+                    enabled = !state.isLaunchingMission && missionGoal.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = KmjRed),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (state.isLaunchingMission) "Queueing Mission..." else "Queue Mission on $selectedRepo",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         item {
             SectionCard(title = "KMJ-ELITE PRODUCTION VITALS") {
                 Row(

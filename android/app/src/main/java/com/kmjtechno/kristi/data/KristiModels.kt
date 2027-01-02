@@ -25,6 +25,26 @@ data class EcosystemItem(
     val detail: String
 )
 
+data class AutonomousAuditEvent(
+    val seq: Int,
+    val eventType: String,
+    val project: String,
+    val status: String,
+    val summary: String,
+    val createdAt: String
+)
+
+data class AutonomousStatus(
+    val enabled: Boolean = false,
+    val breakerState: String = "UNKNOWN",
+    val breakerReason: String = "",
+    val noProgressCount: Int = 0,
+    val sameErrorCount: Int = 0,
+    val ledgerValid: Boolean = true,
+    val ledgerTotal: Int = 0,
+    val recentAudit: List<AutonomousAuditEvent> = emptyList()
+)
+
 data class MemoryItem(
     val id: String,
     val kind: String,
@@ -56,14 +76,14 @@ data class HostVitals(
     val siteUp: Boolean? = null,
     val alertsCount: Int = 0,
     val mutedUntil: String = "",
-    val version: String = "v7.0.0",
+    val version: String = "v8.0.0",
     val modelFabricProvider: String = "ModelFabric Ready",
     val pendingApprovals: Int = 0
 )
 
 data class AndroidUpdateInfo(
-    val versionCode: Int = 700,
-    val versionName: String = "7.0.0",
+    val versionCode: Int = 800,
+    val versionName: String = "8.0.0",
     val releaseNotes: String = "",
     val apkReady: Boolean = false,
     val sizeBytes: Long = 0L,
@@ -103,6 +123,10 @@ data class KristiUiState(
     val voiceDiag: VoiceDiagnostics = VoiceDiagnostics(),
     val messages: List<ChatMessage> = emptyList(),
     val vitals: HostVitals = HostVitals(),
+    val autonomous: AutonomousStatus = AutonomousStatus(),
+    val isRunningTick: Boolean = false,
+    val lastTickSummary: String = "",
+    val isLaunchingMission: Boolean = false,
     val approvals: List<ApprovalItem> = emptyList(),
     val receipts: List<ReceiptItem> = emptyList(),
     val ecosystem: List<EcosystemItem> = emptyList(),

@@ -321,6 +321,85 @@ class KristiApiClient {
             }
         }
 
+    suspend fun fetchAutonomousStatus(baseUrl: String, authSecret: String): Result<AutonomousStatus> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = reqBuilder(baseUrl, "/api/autonomous/status", authSecret).get().build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Autonomous status HTTP ${res.code}")
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val br = obj.optJSONObject("breaker") ?: JSONObject()
+                    val li = obj.optJSONObject("ledgerIntegrity") ?: JSONObject()
+                    val arr = obj.optJSONArray("recentAudit") ?: JSONArray()
+                    val events = List(arr.length()) { i ->
+                        val e = arr.optJSONObject(i) ?: JSONObject()
+                        AutonomousAuditEvent(
+                            seq = e.optInt("seq", i + 1),
+                            eventType = e.optString("event_type", e.optString("eventType", "tick")),
+                            project = e.optString("project", "fleet"),
+                            status = e.optString("status", e.optString("outcome", "OK")),
+                            summary = e.optString("summary", e.optString("detail", "")),
+                            createdAt = e.optString("created_at", e.optString("at", ""))
+                        )
+                    }
+                    AutonomousStatus(
+                        enabled = obj.optBoolean("enabled", false),
+                        breakerState = br.optString("state", "UNKNOWN"),
+                        breakerReason = br.optString("openReason", ""),
+                        noProgressCount = br.optInt("noProgressCount", 0),
+                        sameErrorCount = br.optInt("sameErrorCount", 0),
+                        ledgerValid = li.optBoolean("valid", true),
+                        ledgerTotal = li.optInt("total", events.size),
+                        recentAudit = events
+                    )
+                }
+            }
+        }
+
+    suspend fun triggerAutonomousTick(
+        baseUrl: String,
+        authSecret: String,
+        targetProject: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+            if (!targetProject.isNullOrBlank()) payload.put("project", targetProject.trim())
+            val req = reqBuilder(baseUrl, "/api/autonomous/tick", authSecret)
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Tick HTTP ${res.code}")
+                val obj = JSONObject(res.body?.string().orEmpty())
+                val tick = obj.optJSONObject("tick") ?: JSONObject()
+                val status = tick.optString("status", "DONE")
+                val proj = tick.optString("project", "")
+                if (proj.isNotBlank()) "$status ($proj)" else status
+            }
+        }
+    }
+
+    suspend fun launchDevMission(
+        baseUrl: String,
+        authSecret: String,
+        repo: String,
+        goal: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+                .put("repo", repo.trim())
+                .put("goal", goal.trim())
+            val req = reqBuilder(baseUrl, "/api/dev/plan", authSecret)
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Dev plan HTTP ${res.code}")
+                val obj = JSONObject(res.body?.string().orEmpty())
+                val jobId = obj.optString("jobId", "queued")
+                "Mission queued ($repo · $jobId)"
+            }
+        }
+    }
+
     private fun parseVitals(obj: JSONObject): HostVitals {
         val host = obj.optJSONObject("host") ?: obj.optJSONObject("vitals") ?: JSONObject()
         val site = obj.optJSONObject("site") ?: JSONObject()

@@ -65,6 +65,7 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
     init {
         if (_state.value.hasSession) {
             refreshAll()
+            refreshAutonomousStatus()
             checkForUpdates(silent = true)
         }
     }
@@ -73,8 +74,71 @@ class KristiViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(selectedTab = index) }
         if (index == 1 || index == 2 || index == 3) {
             refreshAll()
+            if (index == 1) refreshAutonomousStatus()
         } else if (index == 4) {
             checkForUpdates(silent = true)
+        }
+    }
+
+    fun refreshAutonomousStatus() {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank()) return
+        viewModelScope.launch {
+            api.fetchAutonomousStatus(url, secret).onSuccess { st ->
+                _state.update { it.copy(autonomous = st) }
+            }
+        }
+    }
+
+    fun triggerAutonomousTick(targetProject: String? = null) {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank() || _state.value.isRunningTick) return
+        viewModelScope.launch {
+            _state.update { it.copy(isRunningTick = true) }
+            api.triggerAutonomousTick(url, secret, targetProject).onSuccess { msg ->
+                _state.update {
+                    it.copy(
+                        isRunningTick = false,
+                        lastTickSummary = msg,
+                        toastMessage = "24x7 Tick: $msg"
+                    )
+                }
+                refreshAutonomousStatus()
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isRunningTick = false,
+                        toastMessage = "Tick failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun launchDevMission(repo: String, goal: String) {
+        val secret = prefs.getSessionSecret()
+        val url = _state.value.serverUrl
+        if (secret.isBlank() || goal.isBlank() || _state.value.isLaunchingMission) return
+        viewModelScope.launch {
+            _state.update { it.copy(isLaunchingMission = true) }
+            api.launchDevMission(url, secret, repo, goal).onSuccess { msg ->
+                _state.update {
+                    it.copy(
+                        isLaunchingMission = false,
+                        toastMessage = msg
+                    )
+                }
+                refreshAutonomousStatus()
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isLaunchingMission = false,
+                        toastMessage = "Mission error: ${err.message}"
+                    )
+                }
+            }
         }
     }
 

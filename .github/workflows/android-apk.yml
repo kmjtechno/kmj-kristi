@@ -5,6 +5,7 @@ on:
     branches: [ main, kristi-development ]
     paths:
       - 'android/**'
+      - 'assets/kmj-app-icon.png'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
@@ -27,28 +28,34 @@ jobs:
           path: ~/.android/debug.keystore
           key: kristi-android-debug-keystore-v1
 
-      - name: Generate official locked KMJ TECHNO launcher icon PNG
+      - name: Generate HD official locked KMJ TECHNO launcher & splash icons
         run: |
+          python3 -c "import PIL" 2>/dev/null || pip install --quiet pillow
           python3 - << 'PY'
-          import base64, io, os, re
           from pathlib import Path
-          src = Path("android/app/src/main/java/com/kmjtechno/kristi/ui/KmjBrandAssets.kt").read_text(encoding="utf-8")
-          m = re.search(r'OFFICIAL_KMJ_ICON_B64\s*=\s*"([^"]+)"', src)
-          if not m:
-              raise SystemExit("OFFICIAL_KMJ_ICON_B64 not found")
-          raw = base64.b64decode(m.group(1))
+          from PIL import Image
+
+          src_path = Path("assets/kmj-app-icon.png")
+          if not src_path.exists():
+              raise SystemExit("Official locked assets/kmj-app-icon.png not found")
+
           out_dir = Path("android/app/src/main/res/drawable-nodpi")
           out_dir.mkdir(parents=True, exist_ok=True)
-          try:
-              from PIL import Image
-              icon = Image.open(io.BytesIO(raw)).convert("RGBA")
-              canvas = Image.new("RGBA", (432, 432), (5, 9, 13, 255))
-              resized = icon.resize((276, 276), Image.Resampling.LANCZOS)
-              canvas.alpha_composite(resized, ((432 - 276) // 2, (432 - 276) // 2))
-              canvas.save(out_dir / "kmj_official_icon.png", format="PNG")
-          except Exception as e:
-              (out_dir / "kmj_official_icon.png").write_bytes(raw)
-              print("Saved raw PNG fallback:", e)
+
+          icon = Image.open(src_path).convert("RGBA")
+
+          # 1) Crisp 512x512 adaptive launcher foreground (320px safe-zone centered on #05090D)
+          launcher = Image.new("RGBA", (512, 512), (5, 9, 13, 255))
+          l_resized = icon.resize((320, 320), Image.Resampling.LANCZOS)
+          launcher.alpha_composite(l_resized, ((512 - 320) // 2, (512 - 320) // 2))
+          launcher.save(out_dir / "kmj_official_icon.png", format="PNG")
+
+          # 2) Ultra-crisp 1080x1080 Android 12+ Splash Screen icon (480px safe-circle centered on #05090D)
+          splash = Image.new("RGBA", (1080, 1080), (5, 9, 13, 255))
+          s_resized = icon.resize((480, 480), Image.Resampling.LANCZOS)
+          splash.alpha_composite(s_resized, ((1080 - 480) // 2, (1080 - 480) // 2))
+          splash.save(out_dir / "kmj_splash_icon.png", format="PNG")
+          print("Generated HD kmj_official_icon.png (512x512) and kmj_splash_icon.png (1080x1080)")
           PY
 
       - name: Set up Gradle 8.7
@@ -56,7 +63,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Native Android APK (v7.0.2)
+      - name: Build Native Android APK (v8.0.0)
         working-directory: android
         run: gradle assembleDebug --no-daemon --stacktrace
 
@@ -68,18 +75,18 @@ jobs:
           SIZE=$(stat -c '%s' android/ota-bundle/kristi-latest.apk)
           cat <<EOF > android/ota-bundle/release.json
           {
-            "versionCode": 702,
-            "versionName": "7.0.2",
+            "versionCode": 800,
+            "versionName": "8.0.0",
             "sha256": "$SHA",
             "sizeBytes": $SIZE,
-            "releaseNotes": "v7.0.2: Exact official locked KMJ TECHNO launcher icon PNG (from favicon.svg) + MediaPlayer voice playback race fix + real edge-neural-py Hindi/Hinglish voice."
+            "releaseNotes": "v8.0.0: HD 1080px official locked KMJ TECHNO splash & launcher icon (zero pixelation), 24x7 Autonomous CodeBridge Control Card (1-tap tick, circuit breaker, audit ledger), and 8-Repo Dev Mission Launcher."
           }
           EOF
 
       - name: Upload Kristi Native Android APK + OTA Manifest
         uses: actions/upload-artifact@v4
         with:
-          name: Kristi-AI-Native-Android-v7.0.2
+          name: Kristi-AI-Native-Android-v8.0.0
           path: |
             android/ota-bundle/kristi-latest.apk
             android/ota-bundle/release.json
