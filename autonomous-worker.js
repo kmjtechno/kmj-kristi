@@ -432,15 +432,16 @@ export class AutonomousCodeBridgeWorker {
 
   pickNextLane(fleetOverview, targetProject = null) {
     const lanes = Array.isArray(fleetOverview?.lanes) ? fleetOverview.lanes : []
+    const getQueued = l => Number(l?.queued ?? l?.taskCounts?.queued ?? l?.tasks?.queued ?? 0)
     const eligible = lanes.filter(l => {
       if (!l || this.retiredDevices.has(String(l.device || '').toLowerCase())) return false
       if (!(Boolean(l.operational) || l.connectionStatus === 'READY')) return false
       if (targetProject && l.project !== targetProject) return false
-      const queued = Number(l.queued ?? l.tasks?.queued ?? 0)
+      const queued = getQueued(l)
       const slots = Number(l.availableSlots ?? l.slots ?? 1)
       return queued > 0 && slots > 0
     })
-    eligible.sort((a, b) => Number(b.queued ?? b.tasks?.queued ?? 0) - Number(a.queued ?? a.tasks?.queued ?? 0))
+    eligible.sort((a, b) => getQueued(b) - getQueued(a))
     return eligible[0] || null
   }
 

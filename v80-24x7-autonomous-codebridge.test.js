@@ -296,7 +296,7 @@ test('v8.0 createAutonomousTaskExecutor: runs read->edit->gate->complete loop, b
       },
     })
     const dryRes = await noExecWorker.runOnce({
-      fleetOverview: { lanes: [{ device: 'kmj-kristi-kmj-elite', project: 'kmj-kristi', operational: true, queued: 1, availableSlots: 1 }] },
+      fleetOverview: { lanes: [{ device: 'kmj-kristi-kmj-elite', project: 'kmj-kristi', operational: true, taskCounts: { queued: 1 }, availableSlots: 1 }] },
     })
     assert.equal(dryRes.status, 'CHECKPOINTED')
     assert.equal(cpCalls.includes('autopilot_checkpoint'), true)
