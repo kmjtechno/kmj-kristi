@@ -21,6 +21,7 @@ import {
   RalphCircuitBreaker,
   HashChainedAuditLedger,
   AutonomousCodeBridgeWorker,
+  createAutonomousTaskExecutor,
 } from './autonomous-worker.js'
 import { SupremeOrchestrator } from './supreme-orchestrator.js'
 import { createKristiMobileApp } from './mobile-app.js'
@@ -203,6 +204,7 @@ test('v8.0 autonomous-worker + supreme-orchestrator: Ralph exit, Rule-of-Two, Ci
       if (tool === 'autopilot_claim') return { task: { id: 't-100' }, leaseToken: '00000000-0000-0000-0000-000000000001' }
       return { ok: true }
     },
+    executorFn: async () => ({ completionIndicators: 2, exitSignal: true, testExitCode: 0, summary: 'Verified task t-100' }),
   })
 
   const sup = new SupremeOrchestrator(db)
@@ -236,6 +238,7 @@ test('v8.0 mobile-app: exposes authenticated /api/autonomous/status and /api/aut
       mcpBridge: async tool => tool === 'autopilot_claim'
         ? { task: { id: 't-api-1' }, leaseToken: '00000000-0000-0000-0000-000000000002' }
         : { ok: true },
+      executorFn: async () => ({ completionIndicators: 2, exitSignal: true, testExitCode: 0, summary: 'Verified t-api-1' }),
     })
     const appToken = 'kristi-v80-test-token-123456'
     const server = createKristiMobileApp({
@@ -278,4 +281,63 @@ test('v8.0 mobile-app: exposes authenticated /api/autonomous/status and /api/aut
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('v8.0 createAutonomousTaskExecutor: runs read->edit->gate->complete loop, blocks Tier-C merge, and fails closed without executorFn', async () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    // 1) Fail-closed when no executorFn is attached: checkpoints instead of falsely completing
+    const cpCalls = []
+    const noExecWorker = new AutonomousCodeBridgeWorker({
+      db,
+      mcpBridge: async tool => {
+        cpCalls.push(tool)
+        if (tool === 'autopilot_claim') return { task: { id: 't-dry' }, leaseToken: '00000000-0000-0000-0000-000000000003' }
+        return { ok: true }
+      },
+    })
+    const dryRes = await noExecWorker.runOnce({
+      fleetOverview: { lanes: [{ device: 'kmj-kristi-kmj-elite', project: 'kmj-kristi', operational: true, queued: 1, availableSlots: 1 }] },
+    })
+    assert.equal(dryRes.status, 'CHECKPOINTED')
+    assert.equal(cpCalls.includes('autopilot_checkpoint'), true)
+    assert.equal(cpCalls.includes('autopilot_complete'), false)
+
+    // 2) Real LLM-driven multi-step execution: blocks Tier-C merge, runs read -> edit -> gate -> complete
+    let step = 0
+    const seen = []
+    const fakeAnswer = async () => {
+      step++
+      if (step === 1) return JSON.stringify({ thought: 'try forbidden merge', tool: { name: 'github_merge_pull_request', args: { number: 1 } } })
+      if (step === 2) return JSON.stringify({ thought: 'read file', tool: { name: 'read_file', args: { path: 'core.js' } } })
+      if (step === 3) return JSON.stringify({ thought: 'edit file', tool: { name: 'edit_file', args: { path: 'core.js', oldText: 'a', newText: 'b', expectedHash: '0'.repeat(64) } } })
+      if (step === 4) return JSON.stringify({ thought: 'run gate', tool: { name: 'run_quality_gate', args: { gate: 'check_core', requestKey: 'k1' } } })
+      return JSON.stringify({ thought: 'all green', tool: null, done: true, exitSignal: true, completionIndicators: 1, summary: 'Fixed core.js and passed check_core' })
+    }
+    const execWorker = new AutonomousCodeBridgeWorker({
+      db,
+      executorFn: createAutonomousTaskExecutor({ answerFn: fakeAnswer, maxSteps: 8 }),
+      mcpBridge: async tool => {
+        seen.push(tool)
+        if (tool === 'autopilot_claim') return { task: { id: 't-real-1', objective: 'Fix core.js' }, leaseToken: '00000000-0000-0000-0000-000000000004' }
+        if (tool === 'inspect_project') return { gates: ['check_core'] }
+        if (tool === 'run_quality_gate') return { id: 'job-1', state: 'running' }
+        if (tool === 'get_job_status') return { id: 'job-1', state: 'succeeded', exitCode: 0, output: 'OK' }
+        return { ok: true }
+      },
+    })
+    const realRes = await execWorker.runOnce({
+      fleetOverview: { lanes: [{ device: 'kmj-kristi-kmj-elite', project: 'kmj-kristi', operational: true, queued: 1, availableSlots: 1 }] },
+    })
+    assert.equal(realRes.status, 'COMPLETED')
+    assert.equal(seen.includes('github_merge_pull_request'), false)
+    assert.equal(seen.includes('read_file'), true)
+    assert.equal(seen.includes('edit_file'), true)
+    assert.equal(seen.includes('run_quality_gate'), true)
+    assert.equal(seen.includes('get_job_status'), true)
+    assert.equal(seen.includes('autopilot_complete'), true)
+  } finally {
+    db.close()
+  }
+})
+
 

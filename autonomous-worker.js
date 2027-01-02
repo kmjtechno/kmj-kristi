@@ -7,6 +7,196 @@ import { CodingStuckDetector } from './dev-orchestrator.js'
 
 const TEST_FILE_PATTERN = /(?:^|\/)(?:tests?\/|__tests__\/|.*\.test\.[cm]?[jt]sx?$|.*\.spec\.[cm]?[jt]sx?$|test_.*\.py$|.*_test\.go$)/i
 
+// Strict Tier-A + safe Tier-B tool allowlist for the autonomous LLM coding executor (NEVER Tier C/D).
+export const AUTONOMOUS_EXECUTOR_TOOLS = new Set([
+  'project_snapshot',
+  'inspect_project',
+  'list_directory',
+  'read_file',
+  'read_file_range',
+  'read_file_tail',
+  'read_files_batch',
+  'search_code',
+  'repo_map',
+  'repo_intelligence',
+  'git_status',
+  'git_diff',
+  'git_log',
+  'github_pull_requests',
+  'github_pull_request_ci',
+  'github_actions_failed_job_triage',
+  'github_actions_job_log',
+  'get_job_status',
+  'edit_file',
+  'write_file',
+  'write_files_atomic',
+  'checkpoint_create',
+  'run_quality_gate',
+  'run_project_command',
+  'mission_evidence',
+  'github_create_branch',
+  'github_create_file',
+  'github_update_file',
+  'github_create_pull_request',
+  'github_comment_issue',
+])
+
+function extractJsonObject(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw) return null
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fenced ? fenced[1].trim() : raw
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try { return JSON.parse(candidate.slice(start, end + 1)) } catch { return null }
+}
+
+// Real ModelFabric-driven multi-step CodeBridge coding executor with strict Tier A/B enforcement,
+// 5-pattern stuck detection, test-integrity tracking, real quality gate polling, and 8k DLP output capping.
+export function createAutonomousTaskExecutor({ answerFn, maxSteps = 10 } = {}) {
+  if (typeof answerFn !== 'function') throw Error('EXECUTOR_ANSWER_FN_REQUIRED')
+  const stepCap = Math.max(2, Math.min(20, Number(maxSteps) || 10))
+
+  return async ({ lane, claimed, mcpBridge, stuck, now = Date.now() }) => {
+    const task = claimed?.task || claimed || {}
+    const taskObjective = String(task.objective || task.key || task.id || 'Complete CodeBridge task')
+    const observations = []
+    const deletedFiles = []
+    let lastTestExitCode = 0
+    let verifiedGatePasses = 0
+
+    // Step 0: Gather compact live project context (fail-soft)
+    const snapshot = await mcpBridge('project_snapshot', { device: lane.device, project: lane.project }).catch(() => null)
+    const info = await mcpBridge('inspect_project', { device: lane.device, project: lane.project }).catch(() => null)
+    const gates = Array.isArray(info?.gates) ? info.gates : []
+
+    for (let step = 1; step <= stepCap; step++) {
+      const recentObs = observations.slice(-4).map(o =>
+        `Step ${o.step} [${o.tool}]: ${truncateBoundedOutput(o.output, 2200)}`
+      ).join('\n')
+
+      const prompt = [
+        `You are Kristi v8.0 Autonomous CodeBridge Engineer working on project "${lane.project}" (device "${lane.device}").`,
+        `Task Objective: ${taskObjective}`,
+        `Configured quality gates: ${gates.length ? gates.join(', ') : 'none'}`,
+        snapshot ? `Snapshot: ${truncateBoundedOutput(JSON.stringify(snapshot), 1800)}` : '',
+        recentObs ? `Recent observations:\n${recentObs}` : '',
+        'Respond ONLY with a single JSON object:',
+        '{"thought":"brief plan","tool":{"name":"<allowed_tool>","args":{...}} | null,"done":false,"exitSignal":false,"completionIndicators":0,"blockedSpecContradiction":false,"summary":"..."}',
+        'Rules: Never invoke Tier C/D tools (merge/deploy/restart/cleanup). Never delete tests. Run a quality gate before setting done=true & exitSignal=true.',
+      ].filter(Boolean).join('\n')
+
+      const rawReply = await answerFn(prompt, null, { mode: 'code', now })
+      const parsed = extractJsonObject(rawReply)
+      if (!parsed) {
+        const s = stuck.record({ tool: 'planner', kind: 'monologue', outcome: String(rawReply).slice(0, 120) })
+        if (s.stuck) {
+          return { completionIndicators: 0, exitSignal: false, testExitCode: lastTestExitCode, deletedFiles, summary: `Paused (${s.reason}): non-JSON planner response.` }
+        }
+        observations.push({ step, tool: 'planner', output: 'ERROR: Response was not valid JSON.' })
+        continue
+      }
+
+      if (parsed.blockedSpecContradiction === true) {
+        return {
+          completionIndicators: 0,
+          exitSignal: false,
+          testExitCode: lastTestExitCode,
+          deletedFiles,
+          blockedSpecContradiction: true,
+          summary: String(parsed.summary || 'Test contradicts specification.'),
+        }
+      }
+
+      if (parsed.tool && parsed.tool.name) {
+        const toolName = String(parsed.tool.name).trim()
+        if (!AUTONOMOUS_EXECUTOR_TOOLS.has(toolName)) {
+          const s = stuck.record({ tool: toolName, error: 'TOOL_NOT_ALLOWED_IN_AUTONOMOUS_LOOP', kind: 'write' })
+          observations.push({ step, tool: toolName, output: `BLOCKED: Tool "${toolName}" is Tier C/D or not allowed in autonomous loop.` })
+          if (s.stuck) {
+            return { completionIndicators: 0, exitSignal: false, testExitCode: lastTestExitCode, deletedFiles, summary: `Paused (${s.reason}): disallowed tool ${toolName}.` }
+          }
+          continue
+        }
+
+        const toolArgs = { ...(parsed.tool.args && typeof parsed.tool.args === 'object' ? parsed.tool.args : {}) }
+        if (!toolName.startsWith('github_') && !toolArgs.device) toolArgs.device = lane.device
+        if (!toolName.startsWith('github_') && !toolArgs.project) toolArgs.project = lane.project
+
+        // Track potential test tampering before write
+        if (toolName === 'write_file' && TEST_FILE_PATTERN.test(String(toolArgs.path || '')) && !String(toolArgs.content || '').trim()) {
+          deletedFiles.push(String(toolArgs.path))
+        }
+        if (toolName === 'write_files_atomic' && Array.isArray(toolArgs.changes)) {
+          for (const ch of toolArgs.changes) {
+            if (TEST_FILE_PATTERN.test(String(ch?.path || '')) && !String(ch?.content || '').trim()) {
+              deletedFiles.push(String(ch.path))
+            }
+          }
+        }
+
+        const isRead = /^(read_|search_|list_|project_|inspect_|repo_|git_|github_pull_request|github_actions_|get_job_status)/.test(toolName)
+        try {
+          let toolRes = await mcpBridge(toolName, toolArgs)
+          if ((toolName === 'run_quality_gate' || toolName === 'run_project_command') && toolRes?.id) {
+            const polled = await mcpBridge('get_job_status', {
+              device: lane.device,
+              project: lane.project,
+              job: toolRes.id,
+              waitMs: 8000,
+              tailChars: 4000,
+            }).catch(() => toolRes)
+            toolRes = polled || toolRes
+            if (typeof toolRes?.exitCode === 'number') {
+              lastTestExitCode = toolRes.exitCode
+              if (toolRes.exitCode === 0) verifiedGatePasses++
+            }
+          }
+          const outText = truncateBoundedOutput(typeof toolRes === 'string' ? toolRes : JSON.stringify(toolRes), 8000)
+          observations.push({ step, tool: toolName, output: outText })
+          const s = stuck.record({ tool: toolName, args: toolArgs, outcome: outText.slice(0, 200), kind: isRead ? 'read' : 'write' })
+          if (s.stuck) {
+            return { completionIndicators: 0, exitSignal: false, testExitCode: lastTestExitCode, deletedFiles, summary: `Checkpointed (${s.reason}) after step ${step}.` }
+          }
+        } catch (err) {
+          const safeErr = redactSecrets(err?.message || 'TOOL_CALL_FAILED')
+          observations.push({ step, tool: toolName, output: `ERROR: ${safeErr}` })
+          const s = stuck.record({ tool: toolName, args: toolArgs, error: safeErr, kind: isRead ? 'read' : 'write' })
+          if (s.stuck) {
+            return { completionIndicators: 0, exitSignal: false, testExitCode: lastTestExitCode, deletedFiles, summary: `Checkpointed (${s.reason}): ${safeErr}` }
+          }
+        }
+        continue
+      }
+
+      if (parsed.done === true && parsed.exitSignal === true) {
+        const indicators = Number(parsed.completionIndicators || 0) + (verifiedGatePasses > 0 ? 1 : 0)
+        return {
+          completionIndicators: indicators,
+          exitSignal: true,
+          testExitCode: lastTestExitCode,
+          deletedFiles,
+          summary: String(parsed.summary || `Completed ${taskObjective} in ${step} step(s).`),
+        }
+      }
+
+      const s = stuck.record({ tool: 'think', kind: 'monologue', outcome: String(parsed.thought || '').slice(0, 120) })
+      if (s.stuck) {
+        return { completionIndicators: 0, exitSignal: false, testExitCode: lastTestExitCode, deletedFiles, summary: `Checkpointed (${s.reason}) after step ${step}.` }
+      }
+    }
+
+    return {
+      completionIndicators: 0,
+      exitSignal: false,
+      testExitCode: lastTestExitCode,
+      deletedFiles,
+      summary: `Checkpointed after reaching ${stepCap} autonomous step(s) on ${lane.project}.`,
+    }
+  }
+}
+
 function sha256(str) {
   return createHash('sha256').update(String(str)).digest('hex')
 }
@@ -316,11 +506,11 @@ export class AutonomousCodeBridgeWorker {
       const outcome = typeof this.executorFn === 'function'
         ? await this.executorFn({ lane, claimed, mcpBridge: this.mcpBridge, stuck, now })
         : {
-            completionIndicators: 2,
-            exitSignal: true,
+            completionIndicators: 0,
+            exitSignal: false,
             testExitCode: 0,
             deletedFiles: [],
-            summary: `Verified dependency-ready task ${taskId} on ${lane.project}.`,
+            summary: `Claimed task ${taskId} on ${lane.project} (fail-closed checkpoint: attach executorFn/answerFn for live execution).`,
           }
 
       const exitEval = evaluateDualConditionExit({

@@ -21,7 +21,7 @@ import { MailBridge, DEFAULT_KRISTI_EMAIL } from './mail-bridge.js'
 import { EcosystemCoordinator } from './ecosystem.js'
 import { CiSelfHealLoop } from './dev-orchestrator.js'
 import { SupremeOrchestrator } from './supreme-orchestrator.js'
-import { AutonomousCodeBridgeWorker } from './autonomous-worker.js'
+import { AutonomousCodeBridgeWorker, createAutonomousTaskExecutor } from './autonomous-worker.js'
 import { bridge } from './adapters.js'
 import { monitor } from './monitor.js'
 
@@ -127,7 +127,13 @@ if (import.meta.main) {
   const ecosystem = new EcosystemCoordinator(queue.db)
   const ciHeal = new CiSelfHealLoop(queue.db)
   const supreme = new SupremeOrchestrator(queue.db)
-  const autonomousWorker = mcpRead ? new AutonomousCodeBridgeWorker({ db: queue.db, mcpBridge: mcpRead }) : null
+  const autonomousWorker = mcpRead
+    ? new AutonomousCodeBridgeWorker({
+        db: queue.db,
+        mcpBridge: mcpRead,
+        executorFn: answerFn ? createAutonomousTaskExecutor({ answerFn, maxSteps: 10 }) : null,
+      })
+    : null
   let lastSupremeRunMs = 0
   let lastModelFabricHealth = null
   let watchdogRunning = false
